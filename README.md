@@ -24,7 +24,7 @@ cp .env.example .env    # set API_TOKEN, and SMTP and/or HA_WEBHOOK_URL
 docker compose up -d    # pulls ghcr.io/austinbeam/airworthy; use `build: .` in docker-compose.yml to build locally
 ```
 
-Open `http://<server>:8080`, add the airplane with its current Hobbs and tach, then fill in when each item was last done.
+Open `http://<server>:1200`, add the airplane with its current Hobbs and tach, then fill in when each item was last done.
 
 Data lives in `./data/tracker.db` (SQLite). Back up that one file.
 
@@ -84,7 +84,7 @@ Anything with the secret URL can make entries, so treat it like a password. If i
 
 ```yaml
 rest:
-  - resource: http://airworthy.local:8080/api/status
+  - resource: http://airworthy.local:1200/api/status
     scan_interval: 900
     sensor:
       - name: N12345 status

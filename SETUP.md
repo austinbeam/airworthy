@@ -21,7 +21,7 @@ services:
     container_name: airworthy
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "1200:1200"
     volumes:
       - ./data:/data
     env_file: .env
@@ -41,7 +41,7 @@ Then run:
 docker compose up -d
 ```
 
-Open `http://<server-address>:8080` in a browser.
+Open `http://<server-address>:1200` in a browser.
 
 ## 2. Add your airplane
 

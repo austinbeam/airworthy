@@ -1,0 +1,42 @@
+from app import db, foreflight
+
+CSV = """ForeFlight Logbook Import,,,,,
+,,,,,
+Aircraft Table,,,,,
+AircraftID,TypeCode,Year,Make,Model,Category
+N12345,PA32,1968,Piper,PA-32-300,airplane
+,,,,,
+Flights Table,,,,,
+Date,AircraftID,From,To,Route,TimeOut,TimeIn,TotalTime,HobbsStart,HobbsEnd,TachStart,TachEnd,AllLandings,PilotComments,[Numeric]Oil Added (qt)
+2026-12-01,N12345,KAAA,KBBB,,1400,1530,1.5,2000.0,2001.6,1500.0,1501.3,1,First,
+2026-12-05,N12345,KBBB,KAAA,,0900,1100,2.0,2001.6,2003.7,1501.3,1503.0,1,Back,1
+2026-12-06,N99999,KAAA,KCCC,,0900,1000,1.0,,,,,1,Rental,
+"""
+
+
+def test_parse_csv():
+    rows = foreflight.parse_csv(CSV)
+    assert len(rows) == 3
+    assert rows[1]["tach_end"] == 1503.0 and rows[1]["oil_added_qt"] == 1.0
+    assert rows[0]["oil_added_qt"] is None
+
+
+def test_import_is_idempotent_and_skips_unknown_tails():
+    c = db.connect(":memory:")
+    aid = db.create_aircraft(c, "N12345", tach_base=1490.0)
+    r = db.import_flights(c, foreflight.parse_csv(CSV))
+    assert (r["added"], r["skipped"], r["skipped_tails"]) == (2, 1, ["N99999"])
+    r = db.import_flights(c, foreflight.parse_csv(CSV))
+    assert (r["added"], r["unchanged"]) == (0, 2)
+    assert db.current_hours(c, aid) == {"hobbs": 2003.7, "tach": 1503.0}
+
+
+def test_connector_entry_merges_with_csv_flight():
+    c = db.connect(":memory:")
+    db.create_aircraft(c, "N12345")
+    db.import_flights(c, foreflight.parse_csv(CSV))
+    entry = {"logbook_entry_id": "abc", "date": "2026-12-05", "route": {"from": "KBBB", "to": "KAAA"},
+             "aircraft": {"tail_number": "N12345"}, "total_hours": 2.0, "remarks": "Back home",
+             "events": [{"type": "landing", "count": 1}]}
+    r = db.import_flights(c, [foreflight.from_connector(entry)])
+    assert r["updated"] == 1 and r["added"] == 0

@@ -1,0 +1,4 @@
+{% macro badge(status) -%}
+<span class="badge {{ status }}">{{ {'ok':'OK','due_soon':'Due soon','overdue':'Overdue','unknown':'Not set'}[status] }}</span>
+{%- endmacro %}
+{% macro hrs(v) -%}{{ '%.1f'|format(v) if v is not none else '—' }}{%- endmacro %}

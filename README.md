@@ -1,0 +1,81 @@
+# airworthy
+
+A self-hosted tracker for a privately owned airplane: what's due, what's broken, how much oil it's using, and whether the VORs are legal for IFR. It replaces a Flight Circle subscription for a single owner, with no reservations.
+
+**ForeFlight is the only place you enter flights.** airworthy picks up your logbook entries, including Hobbs, tach and oil added, and keeps everything else in step.
+
+## What it tracks
+
+- **Maintenance items**, due on calendar months, days, hours (tach or Hobbs), or a fixed date or hour, whichever comes first. Annual, oil change, ELT, ELT battery, transponder, pitot-static and registration are set up for you. Add ADs, the prop, magnetos, or anything else.
+- **Sign-offs** with history. Signing off rolls the next due date and hours forward.
+- **VOR checks** (14 CFR 91.171): method, error, who signed, flags out-of-limit checks, and counts down the 30 days.
+- **Oil consumption**: quarts per hour between additions, the recent trend against the overall average, and a warning when it rises.
+- **Squawks**, including ones that ground the airplane.
+- **Flights** from ForeFlight, with Hobbs and tach driving every hour-based item.
+- **Reminders** once a day by email and/or Home Assistant, only when something is due soon, overdue or has changed (plus a Monday repeat).
+
+## Run it
+
+```sh
+git clone https://github.com/austinbeam/airworthy && cd airworthy
+cp .env.example .env    # set API_TOKEN, and SMTP and/or HA_WEBHOOK_URL
+docker compose up -d --build
+```
+
+Open `http://<server>:8080`, add the airplane with its current Hobbs and tach, then fill in when each item was last done.
+
+Data lives in `./data/tracker.db` (SQLite). Back up that one file.
+
+## Getting flights in from ForeFlight
+
+### Set up ForeFlight once
+
+1. In ForeFlight, add a **custom logbook field**: type Numeric, name **Oil added (qt)**. Any custom field with "oil" in its name is read as oil added.
+2. Enter **Hobbs start/end** and **Tach start/end** on every entry for the airplane.
+
+### Import a CSV
+
+ForeFlight on the web: Logbook, then export as CSV. Upload it on the **Import** page. Re-importing is safe because flights are matched and updated, never duplicated. Flights in other aircraft (rentals, club planes) are skipped.
+
+### Automatic sync
+
+ForeFlight has no public API, so the automatic sync runs as a scheduled Claude task that reads your logbook through the ForeFlight connector and posts new entries here:
+
+```
+POST /api/foreflight/entries
+Authorization: Bearer $API_TOKEN
+{"entries": [ ...entries as list_logbook_entries returns them... ]}
+```
+
+That needs airworthy reachable from the internet, for example through a Cloudflare Tunnel limited to `/api/foreflight/*`. You can also POST a CSV body to `/api/foreflight/csv`.
+
+## Home Assistant
+
+`GET /api/status` returns JSON for every aircraft: overall status, Hobbs and tach, each item's due date, hours and status, VOR, oil trend and open squawks. It has no auth, so keep it on your LAN.
+
+```yaml
+rest:
+  - resource: http://airworthy.local:8080/api/status
+    scan_interval: 900
+    sensor:
+      - name: N12345 status
+        value_template: "{{ value_json['N12345'].status }}"
+        json_attributes_path: "$.N12345"
+        json_attributes: [hours, vor, oil, open_squawks, items]
+```
+
+For push reminders, create an automation with a **Webhook** trigger, put its URL in `HA_WEBHOOK_URL`, and send `trigger.json.message` to your phone.
+
+## Roadmap
+
+- Google Calendar: events for planned N-number flights from ForeFlight, updated when plans change, marked flown when the logbook entry arrives; due dates as all-day events.
+- burnplan integration: optional push of fuelings and actual burn per flight.
+- Flight Circle history import (maintenance reminders, squawks, flights CSVs).
+
+## Develop
+
+```sh
+pip install -r requirements-dev.txt
+TRACKER_DB=./data/dev.db NOTIFY_DISABLED=1 uvicorn app.main:app --reload
+pytest
+```

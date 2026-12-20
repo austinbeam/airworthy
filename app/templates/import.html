@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Import from ForeFlight</h1>
+<p>In ForeFlight on the web, go to Logbook, export as CSV, and upload the file here. Importing the same file twice is safe: flights already here are updated, not duplicated.</p>
+<form method="post" enctype="multipart/form-data" class="card">
+  <input type="file" name="file" accept=".csv,text/csv" required>
+  <button>Import</button>
+</form>
+{% if error %}<p class="badge overdue">{{ error }}</p>{% endif %}
+{% if result %}<p class="card">Added {{ result.added }}, updated {{ result.updated }}, unchanged {{ result.unchanged }}.
+{% if result.skipped %}Skipped {{ result.skipped }} flights in aircraft not set up here ({{ result.skipped_tails|join(', ') }}).{% endif %}</p>{% endif %}
+{% endblock %}

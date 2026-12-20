@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% from "macros.html" import badge %}
+{% block content %}
+<h1>Aircraft</h1>
+{% for a, s in summaries %}
+<a class="card row" href="/a/{{ a.tail }}"><strong>{{ a.tail }}</strong> {{ a.make_model or '' }} {{ badge(s.worst) }}</a>
+{% endfor %}
+<details class="card"><summary>Add another aircraft</summary>{% include "setup_form.html" ignore missing %}</details>
+{% endblock %}

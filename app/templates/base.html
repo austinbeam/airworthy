@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">{{ APP_NAME }}</a>
+  {% if ac %}
+  <nav>
+    <a href="/a/{{ ac.tail }}">{{ ac.tail }}</a>
+    <a href="/a/{{ ac.tail }}/items">Maintenance</a>
+    <a href="/a/{{ ac.tail }}/flights">Flights</a>
+    <a href="/a/{{ ac.tail }}/oil">Oil</a>
+    <a href="/a/{{ ac.tail }}/vor">VOR</a>
+    <a href="/a/{{ ac.tail }}/squawks">Squawks</a>
+    <a href="/import">Import</a>
+  </nav>
+  {% endif %}
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

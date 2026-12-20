@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "macros.html" import badge, hrs %}
+{% block title %}{{ ac.tail }} · {{ APP_NAME }}{% endblock %}
+{% block content %}
+<section class="hero {{ s.worst }}">
+  <h1>{{ ac.tail }}</h1>
+  <p>{{ {'ok':'Nothing due','due_soon':'Something is coming due','overdue':'Something is overdue or grounding'}[s.worst] }}</p>
+  <div class="meters"><div><small>Hobbs</small>{{ hrs(s.hours.hobbs) }}</div><div><small>Tach</small>{{ hrs(s.hours.tach) }}</div></div>
+</section>
+
+<h2>Coming due</h2>
+<table>
+  <tr><th>Item</th><th>Due</th><th>Left</th><th></th></tr>
+  {% for it, d in s.due_items %}
+  <tr>
+    <td><a href="/a/{{ ac.tail }}/items?edit={{ it.id }}">{{ it.name }}</a></td>
+    <td>{{ d.due_date or '' }}{% if d.due_date and d.due_hours is not none %} / {% endif %}{{ hrs(d.due_hours) if d.due_hours is not none else '' }}</td>
+    <td>{% if d.days_left is not none %}{{ d.days_left }} d{% endif %}{% if d.days_left is not none and d.hours_left is not none %} · {% endif %}{% if d.hours_left is not none %}{{ hrs(d.hours_left) }} h{% endif %}</td>
+    <td>{{ badge(d.status) }}</td>
+  </tr>
+  {% endfor %}
+  <tr>
+    <td><a href="/a/{{ ac.tail }}/vor">VOR check (IFR)</a></td>
+    <td>{{ s.vor.due_date or '' }}</td>
+    <td>{% if s.vor.days_left is not none %}{{ s.vor.days_left }} d{% endif %}</td>
+    <td>{{ badge(s.vor.status) }}</td>
+  </tr>
+</table>
+
+<div class="cols">
+  <section class="card">
+    <h2>Oil</h2>
+    {% if s.oil.count %}
+      <p><strong>{{ s.oil.recent }}</strong> qt/hr recently · {{ s.oil.overall }} overall{% if s.oil.rising %} <span class="badge due_soon">Rising</span>{% endif %}</p>
+    {% else %}<p class="muted">No oil additions yet.</p>{% endif %}
+    <a href="/a/{{ ac.tail }}/oil">Oil log</a>
+  </section>
+  <section class="card">
+    <h2>Open squawks</h2>
+    {% for sq in s.squawks %}<p>{% if sq.grounding %}<span class="badge overdue">Grounding</span> {% endif %}{{ sq.title }}</p>{% else %}<p class="muted">None.</p>{% endfor %}
+    <a href="/a/{{ ac.tail }}/squawks">Squawks</a>
+  </section>
+</div>
+
+<h2>Recent flights</h2>
+{% include "flight_rows.html" with context %}
+{% endblock %}

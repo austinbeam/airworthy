@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "macros.html" import hrs %}
+{% block content %}
+<h1>Oil</h1>
+{% if s.oil.count %}
+<p class="big"><strong>{{ s.oil.recent }}</strong> qt/hr over the last {{ [s.oil.count, 3]|min }} additions · {{ s.oil.overall }} qt/hr overall
+{% if s.oil.rising %}<span class="badge due_soon">Rising</span>{% endif %}</p>
+{% else %}<p class="muted">Consumption shows up after two oil additions with tach times.</p>{% endif %}
+<p class="muted">Oil added on a ForeFlight logbook entry (custom field with "oil" in its name) is picked up automatically. Log oil added outside a flight here.</p>
+<form method="post" class="card grid">
+  <label>Date <input type="date" name="date" value="{{ today }}" required></label>
+  <label>Tach <input name="hours" inputmode="decimal" placeholder="{{ hrs(s.hours.tach) }}"></label>
+  <label>Quarts <input name="quarts" inputmode="decimal" required></label>
+  <label><input type="checkbox" name="oil_change" value="1"> Full oil change</label>
+  <label class="wide">Notes <input name="notes"></label>
+  <button>Log oil</button>
+</form>
+<h2>Intervals</h2>
+<table><tr><th>From</th><th>To</th><th>Hours</th><th>Quarts</th><th>qt/hr</th><th>hr/qt</th></tr>
+{% for i in s.oil_intervals|reverse %}<tr><td>{{ i.start_date }}</td><td>{{ i.end_date }}</td><td>{{ i.hours }}</td><td>{{ i.quarts }}</td><td>{{ i.qt_per_hr or '' }}</td><td>{{ i.hrs_per_qt or '' }}</td></tr>{% endfor %}
+</table>
+<h2>Added outside flights</h2>
+<table>{% for a in adds %}<tr><td>{{ a.date }}</td><td>{{ hrs(a.hours) }}</td><td>{{ a.quarts }} qt{% if a.oil_change %} (change){% endif %}</td><td>{{ a.notes or '' }}</td></tr>{% endfor %}</table>
+{% endblock %}

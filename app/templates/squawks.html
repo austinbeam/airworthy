@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Squawks</h1>
+<form method="post" class="card grid">
+  <label>Opened <input type="date" name="opened" value="{{ today }}" required></label>
+  <label class="wide">What's wrong <input name="title" required></label>
+  <label class="wide">Detail <input name="detail"></label>
+  <label><input type="checkbox" name="grounding" value="1"> Grounds the airplane</label>
+  <button>Add squawk</button>
+</form>
+<table>{% for q in rows %}<tr class="{{ 'muted' if q.closed }}">
+  <td>{{ q.opened }}</td><td>{% if q.grounding and not q.closed %}<span class="badge overdue">Grounding</span> {% endif %}{{ q.title }}<br><small>{{ q.detail or '' }}</small></td>
+  <td>{% if q.closed %}Closed {{ q.closed }}: {{ q.resolution or '' }}{% else %}
+  <details><summary>Close</summary><form method="post" action="/a/{{ ac.tail }}/squawks/{{ q.id }}/close" class="grid">
+  <label>Date <input type="date" name="closed" value="{{ today }}"></label><label class="wide">Resolution <input name="resolution"></label><button>Close</button></form></details>{% endif %}</td>
+</tr>{% endfor %}</table>
+{% endblock %}

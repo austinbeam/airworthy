@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Flights</h1>
+<p class="muted">Flights normally come from ForeFlight. Add one here only if it isn't in your logbook.</p>
+<details class="card"><summary>Add a flight</summary>
+<form method="post" class="grid">
+  <label>Date <input type="date" name="date" required></label>
+  <label>From <input name="route_from"></label><label>To <input name="route_to"></label>
+  <label>Total time <input name="total_time" inputmode="decimal"></label>
+  <label>Hobbs start <input name="hobbs_start" inputmode="decimal"></label><label>Hobbs end <input name="hobbs_end" inputmode="decimal"></label>
+  <label>Tach start <input name="tach_start" inputmode="decimal"></label><label>Tach end <input name="tach_end" inputmode="decimal"></label>
+  <label>Oil added (qt) <input name="oil_added_qt" inputmode="decimal"></label><label>Fuel added (gal) <input name="fuel_added_gal" inputmode="decimal"></label>
+  <label class="wide">Remarks <input name="remarks"></label>
+  <button>Save flight</button>
+</form></details>
+{% set editable = true %}
+{% include "flight_rows.html" with context %}
+{% endblock %}

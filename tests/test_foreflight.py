@@ -40,3 +40,13 @@ def test_connector_entry_merges_with_csv_flight():
              "events": [{"type": "landing", "count": 1}]}
     r = db.import_flights(c, [foreflight.from_connector(entry)])
     assert r["updated"] == 1 and r["added"] == 0
+
+
+def test_replaced_hobbs_meter_takes_over():
+    c = db.connect(":memory:")
+    aid = db.create_aircraft(c, "N12345", hobbs_base=766.8, tach_base=3951.0)
+    db.upsert_flight(c, aid, dict(date="2027-02-01", hobbs_start=4400.0, hobbs_end=4401.2,
+                                  tach_start=3951.0, tach_end=3952.0))
+    assert db.current_hours(c, aid) == {"hobbs": 4401.2, "tach": 3952.0}
+    db.upsert_flight(c, aid, dict(date="2027-02-05", hobbs_start=None, tach_start=3952.0, tach_end=3953.1))
+    assert db.current_hours(c, aid)["hobbs"] == 4401.2

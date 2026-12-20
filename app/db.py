@@ -72,12 +72,19 @@ def all_aircraft(conn):
 
 
 def current_hours(conn, aircraft_id: int) -> dict[str, float | None]:
+    """Latest meter readings, from the most recent flight that has each one.
+
+    Uses the latest flight, not the highest value, so a replaced meter (e.g. the
+    Hobbs moving to the GI-275's aircraft time) takes over from its first flight.
+    """
     ac = conn.execute("SELECT hobbs_base, tach_base FROM aircraft WHERE id = ?", (aircraft_id,)).fetchone()
-    row = conn.execute(
-        "SELECT MAX(hobbs_end) AS hobbs, MAX(tach_end) AS tach FROM flights WHERE aircraft_id = ?",
-        (aircraft_id,)).fetchone()
-    pick = lambda a, b: max(x for x in (a, b) if x is not None) if (a is not None or b is not None) else None
-    return {"hobbs": pick(row["hobbs"], ac["hobbs_base"]), "tach": pick(row["tach"], ac["tach_base"])}
+    out = {}
+    for meter in ("hobbs", "tach"):
+        row = conn.execute(
+            f"SELECT {meter}_end AS v FROM flights WHERE aircraft_id = ? AND {meter}_end IS NOT NULL "
+            "ORDER BY date DESC, IFNULL(time_out, '') DESC, id DESC LIMIT 1", (aircraft_id,)).fetchone()
+        out[meter] = row["v"] if row else ac[f"{meter}_base"]
+    return out
 
 
 # --- flights ---------------------------------------------------------------

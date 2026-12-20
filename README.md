@@ -49,6 +49,18 @@ Authorization: Bearer $API_TOKEN
 
 That needs airworthy reachable from the internet, for example through a Cloudflare Tunnel limited to `/api/foreflight/*`. You can also POST a CSV body to `/api/foreflight/csv`.
 
+## Moving over from Flight Circle
+
+Export everything from Flight Circle (Reports > Downloads, plus the Flights, Service Tracking and Maintenance Reminders reports) into one folder, then:
+
+```sh
+docker compose run --rm -v /path/to/exports:/import airworthy python -m app.flightcircle /import --tail N12345
+```
+
+It brings over flights with Hobbs and tach, oil added (from Service Tracking), maintenance reminders with their current due dates and hours, the last VOR check, squawks, and the current meters. Reservations, sales and payments aren't imported. Re-running it updates instead of duplicating.
+
+Reminders keep Flight Circle's exact due dates and hours until you sign them off here. Known ones (annual, oil change, mags, plugs, recurring ADs, and so on) then roll forward on their regular interval. Check the intervals on the Maintenance page after importing.
+
 ## Home Assistant
 
 `GET /api/status` returns JSON for every aircraft: overall status, Hobbs and tach, each item's due date, hours and status, VOR, oil trend and open squawks. It has no auth, so keep it on your LAN.
@@ -70,7 +82,6 @@ For push reminders, create an automation with a **Webhook** trigger, put its URL
 
 - Google Calendar: events for planned N-number flights from ForeFlight, updated when plans change, marked flown when the logbook entry arrives; due dates as all-day events.
 - burnplan integration: optional push of fuelings and actual burn per flight.
-- Flight Circle history import (maintenance reminders, squawks, flights CSVs).
 
 ## Develop
 

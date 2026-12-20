@@ -16,7 +16,7 @@
         <label>Date <input type="date" name="done_date" value="{{ today }}" required></label>
         <label>{{ it.meter|capitalize }} <input name="done_hours" inputmode="decimal" value="{{ s.hours[it.meter] if s.hours[it.meter] is not none else '' }}"></label>
         <label>By <input name="by_whom"></label>
-        {% if it.due_date_fixed %}<label>New expiry <input type="date" name="next_due_date"></label>{% endif %}
+        {% if not (it.interval_months or it.interval_days or it.interval_hours) %}<label>Next due date <input type="date" name="next_due_date"></label><label>Next due hours <input name="next_due_hours" inputmode="decimal"></label>{% endif %}
         <label class="wide">Notes <input name="notes"></label>
         <button>Sign off</button>
       </form></details></td>

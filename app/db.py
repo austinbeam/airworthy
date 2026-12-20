@@ -46,7 +46,7 @@ DEFAULT_ITEMS = [
     dict(name="Pitot-static / altimeter (IFR)", category="inspection", reference="14 CFR 91.411",
          interval_months=24, end_of_month=1, warn_days=60),
     dict(name="Registration renewal", category="admin", reference="14 CFR 47.40",
-         interval_months=84, warn_days=120),
+         interval_months=84, end_of_month=1, warn_days=120),
 ]
 
 
@@ -156,13 +156,18 @@ def save_item(conn, it: dict) -> int:
 
 
 def sign_off_item(conn, item_id: int, done_date: str, done_hours: float | None, by_whom=None, notes=None,
-                  next_due_date: str | None = None):
+                  next_due_date: str | None = None, next_due_hours: float | None = None):
     conn.execute("INSERT INTO item_log (item_id, done_date, done_hours, by_whom, notes) VALUES (?,?,?,?,?)",
                  (item_id, done_date, done_hours, by_whom, notes))
-    # A fixed-date item (e.g. ELT battery) gets its new expiry; interval items roll forward.
-    conn.execute("UPDATE items SET last_done_date = ?, last_done_hours = ?, "
-                 "due_date_fixed = CASE WHEN due_date_fixed IS NOT NULL THEN ? ELSE NULL END WHERE id = ?",
-                 (done_date, done_hours, next_due_date, item_id))
+    # Interval items roll forward from this sign-off, so one-off due values
+    # (for example carried over from Flight Circle) are cleared. Items with no
+    # interval (ELT battery, tires, TBO) take the next due values given here.
+    it = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+    has_interval = bool(it["interval_months"] or it["interval_days"] or it["interval_hours"])
+    conn.execute(
+        "UPDATE items SET last_done_date = ?, last_done_hours = ?, due_date_fixed = ?, due_hours_fixed = ? WHERE id = ?",
+        (done_date, done_hours, None if has_interval else next_due_date,
+         None if has_interval else next_due_hours, item_id))
     conn.commit()
 
 

@@ -168,9 +168,11 @@ def save_item(tail: str, id: str = Form(""), name: str = Form(...), category: st
 
 @app.post("/a/{tail}/items/{item_id}/signoff")
 def sign_off(tail: str, item_id: int, done_date: str = Form(...), done_hours: str = Form(""),
-             by_whom: str = Form(""), notes: str = Form(""), next_due_date: str = Form("")):
+             by_whom: str = Form(""), notes: str = Form(""), next_due_date: str = Form(""),
+             next_due_hours: str = Form("")):
     ac = _aircraft_or_404(tail)
-    db.sign_off_item(conn(), item_id, done_date, _f(done_hours), _s(by_whom), _s(notes), _s(next_due_date))
+    db.sign_off_item(conn(), item_id, done_date, _f(done_hours), _s(by_whom), _s(notes), _s(next_due_date),
+                     _f(next_due_hours))
     return RedirectResponse(f"/a/{ac['tail']}/items", 303)
 
 

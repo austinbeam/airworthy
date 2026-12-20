@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import db, due, foreflight, notify
+from . import db, due, foreflight, mcp_server, notify
 
 APP_NAME = os.environ.get("APP_NAME", "airworthy")
 HERE = Path(__file__).parent
@@ -41,13 +41,51 @@ async def _notifier_loop():
 @asynccontextmanager
 async def lifespan(app):
     task = asyncio.create_task(_notifier_loop()) if os.environ.get("NOTIFY_DISABLED") != "1" else None
-    yield
+    # A fresh MCP app (and session manager) per startup: its manager can only run once.
+    _mcp_auth.inner = mcp_server.http_app(_allowed)
+    async with mcp_server.mcp.session_manager.run():
+        yield
     if task:
         task.cancel()
 
 
+class MCPAuth:
+    """Guards the MCP endpoint. A request gets in with either:
+    - Authorization: Bearer <API_TOKEN>  (Claude Code, or a connector with request headers), or
+    - the secret URL /mcp/<MCP_URL_SECRET>/  (a Claude custom connector with no authentication).
+    """
+
+    def __init__(self):
+        self.inner = None  # set at startup by lifespan()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+        token = os.environ.get("API_TOKEN")
+        secret = os.environ.get("MCP_URL_SECRET")
+        path = scope.get("path", "")
+        auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode()
+        ok = False
+        if secret and len(secret) >= 24 and path.rstrip("/").split("/")[-1] == secret:
+            ok = True
+            scope = {**scope, "path": "/mcp/", "raw_path": b"/mcp/"}
+        elif token and secrets.compare_digest(auth.removeprefix("Bearer ").strip(), token):
+            ok = True
+        if not ok:
+            body = b'{"error":"unauthorized"}'
+            await send({"type": "http.response.start", "status": 401,
+                        "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+            await send({"type": "http.response.body", "body": body})
+            return
+        await self.inner(scope, receive, send)
+
+
 app = FastAPI(title=APP_NAME, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+mcp_server.bind(conn)
+_allowed = [h.strip() for h in os.environ.get("MCP_ALLOWED_HOSTS", "").split(",") if h.strip()]
+_mcp_auth = MCPAuth()
+app.mount("/mcp", _mcp_auth)
 
 
 def require_token(authorization: str = Header(default="")):

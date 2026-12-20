@@ -61,6 +61,21 @@ It brings over flights with Hobbs and tach, oil added (from Service Tracking), m
 
 Reminders keep Flight Circle's exact due dates and hours until you sign them off here. Known ones (annual, oil change, mags, plugs, recurring ADs, and so on) then roll forward on their regular interval. Check the intervals on the Maintenance page after importing.
 
+## Use it from Claude (connector)
+
+airworthy has an MCP endpoint at `/mcp`, so Claude can read status and make entries from any chat, including on your phone: "what's coming due?", "sign off the oil change at 3958.4", "log a VOR check at the MAF VOT, +2°", "new squawk: nav light out". The same connector lets a scheduled Claude task copy new ForeFlight logbook entries in (tool `import_foreflight_entries`).
+
+Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `recent_flights`, `import_foreflight_entries`.
+
+Set up:
+
+1. Put airworthy behind a **Cloudflare Tunnel** (or any HTTPS reverse proxy) with a public hostname, for example `airworthy.example.com`.
+2. In `.env`, set `MCP_URL_SECRET` (`openssl rand -hex 24`) and `MCP_ALLOWED_HOSTS=airworthy.example.com`, then restart.
+3. In Claude, go to **Settings > Connectors > Add custom connector**. Use the URL `https://airworthy.example.com/mcp/<MCP_URL_SECRET>/` with no authentication.
+4. Recommended: add a Cloudflare WAF rule so only Anthropic's egress range `160.79.104.0/21` can reach `/mcp`, and only Anthropic or your own devices can reach `/api/foreflight/*`.
+
+Anything with the secret URL can make entries, so treat it like a password. If it leaks, change `MCP_URL_SECRET` and update the connector. Claude Code and any client that can send a header can use `Authorization: Bearer $API_TOKEN` at `https://airworthy.example.com/mcp/` instead.
+
 ## Home Assistant
 
 `GET /api/status` returns JSON for every aircraft: overall status, Hobbs and tach, each item's due date, hours and status, VOR, oil trend and open squawks. It has no auth, so keep it on your LAN.

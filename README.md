@@ -16,10 +16,12 @@ A self-hosted tracker for a privately owned airplane: what's due, what's broken,
 
 ## Run it
 
+New owner? Follow **[SETUP.md](SETUP.md)**, a step-by-step guide.
+
 ```sh
 git clone https://github.com/austinbeam/airworthy && cd airworthy
 cp .env.example .env    # set API_TOKEN, and SMTP and/or HA_WEBHOOK_URL
-docker compose up -d --build
+docker compose up -d    # pulls ghcr.io/austinbeam/airworthy; use `build: .` in docker-compose.yml to build locally
 ```
 
 Open `http://<server>:8080`, add the airplane with its current Hobbs and tach, then fill in when each item was last done.

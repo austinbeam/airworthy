@@ -1,0 +1,90 @@
+# Setting up airworthy for your airplane
+
+This guide is for an owner setting up airworthy for the first time. It takes about 30 minutes, most of it entering when things were last done.
+
+## What you need
+
+- A computer that's always on and can run Docker: a home server, a NAS (Synology, Unraid), a Raspberry Pi 4/5, or the machine that runs Home Assistant.
+- Your aircraft's logbooks, to fill in when each inspection, AD and component was last done.
+- ForeFlight, if you want flights to come in automatically.
+
+## 1. Start it
+
+On the server, make a folder and put two files in it.
+
+`docker-compose.yml`:
+
+```yaml
+services:
+  airworthy:
+    image: ghcr.io/austinbeam/airworthy:latest
+    container_name: airworthy
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    env_file: .env
+```
+
+`.env` (copy `.env.example` from this repo and fill in what you want):
+
+```sh
+API_TOKEN=          # openssl rand -hex 32
+TZ=America/Chicago  # your time zone
+NOTIFY_EMAIL_TO=    # where reminders go, plus the SMTP_ settings
+```
+
+Then run:
+
+```sh
+docker compose up -d
+```
+
+Open `http://<server-address>:8080` in a browser.
+
+## 2. Add your airplane
+
+Enter the tail number, make and model, engine, home base, and the **current Hobbs and tach**.
+
+The standard Part 91 items are added for you: annual, oil change, ELT inspection, ELT battery, transponder, pitot-static and registration.
+
+## 3. Fill in your maintenance items
+
+Open **Maintenance**. For each item, tap its name and fill in **Last done date** and, for hour-based items, **Last done hours**. Then:
+
+- Fix any interval that doesn't match your airplane (oil change hours, for example).
+- Add your **recurring ADs**, the **prop**, **magnetos**, **TBO**, **tires**, the **nav database**, and anything else your mechanic tracks. Use "Every N months/days/hours" for recurring items, or "fixed due date/hours" for one-offs.
+- Set the meter to **tach** or **hobbs** to match how your logbooks track it.
+
+Coming from **Flight Circle**? Skip most of this step. Export its reports into one folder and run:
+
+```sh
+docker compose run --rm -v /path/to/exports:/import airworthy python -m app.flightcircle /import --tail N12345
+```
+
+That brings over flights, oil, reminders, squawks and the current meters.
+
+## 4. Get your flights in from ForeFlight
+
+1. In ForeFlight, add a custom logbook field: type **Numeric**, named **Oil added (qt)**.
+2. Fill in **Hobbs start/end** and **Tach start/end** on every entry for this airplane.
+3. Now and then, export your logbook from ForeFlight on the web as CSV and upload it on airworthy's **Import** page. Re-uploading the same file is safe.
+
+Flights in other aircraft in your logbook (rentals, clubs) are skipped automatically.
+
+## 5. Optional extras
+
+- **Use it from Claude** (log entries and check what's due from chat, and sync ForeFlight automatically): see "Use it from Claude" in the README.
+- **Home Assistant** sensor and push reminders: see the README.
+- **Email reminders**: fill in the SMTP_ settings in `.env`. Reminders go out once a day, only when something is due soon, overdue or has changed.
+
+## Backups
+
+Everything is in `data/tracker.db`. Copy that one file somewhere safe regularly.
+
+## Updating
+
+```sh
+docker compose pull && docker compose up -d
+```

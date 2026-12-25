@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
 from pathlib import Path
 
@@ -30,6 +32,47 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     conn.executescript(SCHEMA)
     _migrate(conn)
     return conn
+
+
+_mine: ContextVar[sqlite3.Connection | None] = ContextVar("connection", default=None)
+_shared = None
+_ready: set[str] = set()
+
+
+def _open() -> sqlite3.Connection:
+    """A connection to a database that's already up to date."""
+    path = db_path()
+    if path not in _ready or not Path(path).exists():
+        connect(path).close()
+        _ready.add(path)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+@contextmanager
+def scope():
+    """One request, one connection. Pages load many images at once, and those can't share a connection."""
+    if db_path() == ":memory:":  # every connection would be its own empty database
+        yield
+        return
+    conn = _open()
+    token = _mine.set(conn)
+    try:
+        yield
+    finally:
+        _mine.reset(token)
+        conn.close()  # drops anything not committed
+
+
+def current() -> sqlite3.Connection:
+    global _shared
+    if _mine.get() is not None:
+        return _mine.get()
+    if _shared is None:
+        _shared = connect()
+    return _shared
 
 
 def _migrate(conn):

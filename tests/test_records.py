@@ -2,20 +2,22 @@ import io
 import json
 import os
 import sqlite3
+import tempfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pytest
 from PIL import Image
 
-os.environ["TRACKER_DB"] = ":memory:"
+os.environ["TRACKER_DB"] = os.path.join(tempfile.mkdtemp(), "tracker.db")
 os.environ["NOTIFY_DISABLED"] = "1"
 os.environ["HOUSEKEEPING_DISABLED"] = "1"
 os.environ["API_TOKEN"] = "t"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import advisories, backup, costs, db, library, logbook, main  # noqa: E402
+from app import actions, advisories, backup, costs, db, library, logbook, main  # noqa: E402
 
 TODAY = date(2026, 12, 1)
 
@@ -61,12 +63,27 @@ def test_suggested_links():
     assert logbook.suggest(items, "Inspected ELT IAW 91.207(d)(1)") == [3]
     assert logbook.suggest(items, "Changed oil and filter") == [4]
     assert logbook.suggest(items, "Replaced left tire") == []
+    assert logbook.suggest(items, "Drained oil, took sample, and serviced engine with 10 qts") == [4]
+    assert logbook.suggest(items, "Replaced both oil coolers") == []
+
+
+def test_suggested_links_for_one_side_and_reinstalled_parts():
+    items = [{"id": 1, "name": "Magneto 500 hr, left", "reference": None}, {"id": 2, "name": "Magneto 500 hr, right", "reference": None},
+             {"id": 3, "name": "Spark plugs", "reference": None}, {"id": 4, "name": "Main tires", "reference": None}]
+    assert logbook.suggest(items, "Removed RH magneto and replaced with overhauled unit") == [2]
+    assert logbook.suggest(items, "Removed both mags for overhaul") == [1, 2]
+    assert logbook.suggest(items, "Cleaned, gapped and re-installed all spark plugs") == []
+    assert logbook.suggest(items, "Replaced all spark plugs with new") == [3]
+    assert logbook.suggest(items, "Replaced LH and RH MLG (main) tires with new") == [4]
 
 
 def test_bundle_loads_once(conn):
     data = {"files": [{"path": "a.jpg", "title": "Airframe", "book": "airframe", "read_pages": [1]}],
             "entries": [{"file": "a.jpg", "page": 1, "book": "airframe", "date": "2026-01-02", "tach": 990.0, "text": "Annual inspection done"}],
-            "ads": [{"number": "2020-26-16", "title": "Wing spar", "status": "done", "note": "See log", "effective": "2021-02-16"}]}
+            "ads": [{"number": "2020-26-16", "title": "Wing spar", "status": "done", "note": "See log", "effective": "2021-02-16"}],
+            "details": {"serial": "32-1"}, "clocks": [{"component": "airframe", "total": 2000, "meter": "tach", "reading": 990}],
+            "sign_offs": [{"item": "ELT inspection", "date": "2026-01-02"}, {"item": "Annual inspection", "date": "2020-01-02"}]}
+    conn.execute("UPDATE items SET last_done_date = '2026-03-01' WHERE name = 'Annual inspection'")
 
     def bundle():
         out = io.BytesIO()
@@ -77,8 +94,13 @@ def test_bundle_loads_once(conn):
         return out
     first = logbook.import_bundle(conn, 1, bundle())
     assert (first["files"], first["entries"], first["links"], first["ads"]) == (1, 1, 1, 1)
+    done = dict(conn.execute("SELECT name, last_done_date FROM items").fetchall())
+    assert (done["ELT inspection"], done["Annual inspection"], first["sign_offs"]) == ("2026-01-02", "2026-03-01", 1)
+    assert conn.execute("SELECT serial FROM aircraft").fetchone()[0] == "32-1" and db.clocks(conn, 1)["airframe"]["total"] == 2000
+    actions.set_clock(conn, 1, "airframe", 2100, "tach", 990)
     again = logbook.import_bundle(conn, 1, bundle())
     assert (again["files"], again["entries"], again["ads"], again["already_here"]) == (0, 0, 0, 1)
+    assert db.clocks(conn, 1)["airframe"]["total"] == 2100
     data["entries"].append({"text": "x", "date": "not a date"})
     with pytest.raises(ValueError):
         logbook.import_bundle(conn, 1, bundle())
@@ -169,3 +191,14 @@ def test_pages_and_photo_signoff():
         assert [i["id"] for i in logbook.search(conn, aid)[0]["items"]] == [item]
         c.post(f"{base}/entries/{eid}/use/{item}")
         assert conn.execute("SELECT last_done_date FROM items WHERE id = ?", (item,)).fetchone()[0] == "2026-11-02"
+
+
+def test_many_page_images_at_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRACKER_DB", str(tmp_path / "many" / "tracker.db"))
+    with TestClient(main.app) as c:
+        c.post("/aircraft", data={"tail": "N13579"})
+        shots = [("file", (f"{n}.jpg", photo(size=(60, 80 + n)).getvalue(), "image/jpeg")) for n in range(12)]
+        assert c.post("/a/N13579/files", data={"title": "Pages"}, files=shots, follow_redirects=False).status_code == 303
+        with ThreadPoolExecutor(12) as pool:
+            got = list(pool.map(lambda n: c.get(f"/a/N13579/files/1/{n % 12 + 1}.jpg?w=360").status_code, range(120)))
+    assert got == [200] * 120

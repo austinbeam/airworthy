@@ -1,6 +1,7 @@
 import os
+import tempfile
 
-os.environ["TRACKER_DB"] = ":memory:"
+os.environ["TRACKER_DB"] = os.path.join(tempfile.mkdtemp(), "tracker.db")
 os.environ["NOTIFY_DISABLED"] = "1"
 os.environ["HOUSEKEEPING_DISABLED"] = "1"
 os.environ["API_TOKEN"] = "t"

@@ -27,14 +27,12 @@ templates.env.globals["show"] = lambda d: insights.day(date.fromisoformat(d) if 
 templates.env.globals["full"] = lambda d: insights.day(date.fromisoformat(d) if isinstance(d, str) else d, date.min)
 templates.env.globals["month"] = lambda d: insights.month(d, date.today())
 
-_conn = None
+conn = db.current
 
 
-def conn():
-    global _conn
-    if _conn is None:
-        _conn = db.connect()
-    return _conn
+def _notify():
+    with db.scope():
+        notify.run_daily(conn())
 
 
 async def _notifier_loop():
@@ -42,7 +40,7 @@ async def _notifier_loop():
     from datetime import datetime
     while True:
         if datetime.now().hour >= hour:
-            await asyncio.to_thread(notify.run_daily, conn())
+            await asyncio.to_thread(_notify)
         await asyncio.sleep(1800)
 
 
@@ -122,7 +120,6 @@ class MCPAuth:
 
 app = FastAPI(title=APP_NAME, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
-mcp_server.bind(conn)
 _allowed = [h.strip() for h in os.environ.get("MCP_ALLOWED_HOSTS", "").split(",") if h.strip()]
 _mcp_auth = MCPAuth()
 app.mount("/mcp", _mcp_auth)
@@ -145,6 +142,22 @@ async def guard(request: Request, call_next):
             and request.headers.get("sec-fetch-site") == "cross-site":
         return JSONResponse({"error": "cross-site request refused"}, 403)
     return await call_next(request)
+
+
+class OwnConnection:
+    """Gives each request its own database connection."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"].startswith(("/static/", "/mcp")):  # the MCP tools open their own
+            return await self.app(scope, receive, send)
+        with db.scope():
+            await self.app(scope, receive, send)
+
+
+app.add_middleware(OwnConnection)
 
 
 def require_token(authorization: str = Header(default="")):

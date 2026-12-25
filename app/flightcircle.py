@@ -220,17 +220,6 @@ def import_vor(conn, aid, rows, tail):
     return None
 
 
-def import_airframe_time(conn, aid, rows, tail):
-    """Carry over total airframe time, which Flight Circle advances with the Hobbs."""
-    rows = [r for r in rows if r.get("Tail Number", "").upper() == tail and _num(r.get("TTAF-In")) and _num(r.get("Hobbs-In"))]
-    if not rows or conn.execute("SELECT 1 FROM clocks WHERE aircraft_id = ? AND component = 'airframe'", (aid,)).fetchone():
-        return None
-    last = max(rows, key=lambda r: r["Check-in Date"])
-    total = _num(last["TTAF-In"])
-    db.set_clock(conn, aid, "airframe", total, "hobbs", _num(last["Hobbs-In"]), "since new")
-    return total
-
-
 def run(folder: Path, tail: str, conn) -> dict:
     tail = tail.upper()
     files = {}
@@ -257,7 +246,6 @@ def run(folder: Path, tail: str, conn) -> dict:
     oil_changes = []
     if "flights" in files:
         report["flights"], oil_changes = import_flights(conn, aid, files["flights"], tail)
-        report["airframe_total"] = import_airframe_time(conn, aid, files["flights"], tail)
     if "service" in files:
         report["oil_adds"] = import_oil(conn, aid, files["service"], tail, oil_changes)
         report["oil_changes"] = len(oil_changes)

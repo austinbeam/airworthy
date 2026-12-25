@@ -54,7 +54,7 @@ Scans are copied there too. **More > Backups** shows when the last one ran, and 
 
 **Logbook > Add pages** takes a PDF, or several photos at once (they become one file in the order chosen). HEIC photos aren't supported, so set the phone's camera to JPEG. Then either type entries in from each page, or ask Claude, through the connector below, to "read the next logbook page". It types in each entry, links it to the items it covers, and flags anything hard to read for you to check. Linking an entry never changes a due date by itself; when an entry is newer than the last sign-off, the app offers to use it.
 
-A finished set can be loaded in one go: upload a `.zip` holding the scans and a `logbook.json` (format in `app/logbook.py`). Loading it twice adds nothing.
+A finished set can be loaded in one go: upload a `.zip` holding the scans and a `logbook.json` (format in `app/logbook.py`). It can also carry an AD record, total times and aircraft details. Loading it twice adds nothing.
 
 ## Getting flights in from ForeFlight
 

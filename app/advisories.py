@@ -25,8 +25,11 @@ def terms(ac) -> list[str]:
 
 def _get(url: str) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "airworthy (self-hosted aircraft tracker)"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read()
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.read()
+    except OSError as e:
+        raise OSError(f"The Federal Register site didn't answer ({getattr(e, 'code', None) or 'no connection'}).") from e
 
 
 def search(term: str, since: str) -> list[dict]:

@@ -13,11 +13,11 @@ from . import db, library
 AD_NUMBER = re.compile(r"\b(?:19|20)?(\d{2})-(\d{2})-(\d{2})\b")
 # Wording that names a standard item. Only used to suggest a link, never to change a due date.
 HINTS = [
-    ("annual", r"annual inspection"), ("oil change", r"oil change|chang\w* (the )?(engine )?oil|oil (and|&) filter"),
+    ("annual", r"annual inspection"), ("oil change", r"oil change|(chang|replac)\w* (the )?(engine )?oil(?! (cooler|press|pump|temp|suc))|oil (and|\+|&) filter|drained (the )?(engine )?oil"),
     ("elt inspection", r"91\.207\s*\(?d|elt (was )?(inspect|test|check)"), ("elt battery", r"elt batter"),
     ("transponder", r"91\.413|transponder (test|check)"), ("pitot", r"91\.411|pitot[- /]static"),
-    ("spark plug", r"spark plugs? .{0,20}(replac|new)|(replac|install|chang)\w* .{0,20}spark plugs?"),
-    ("magneto", r"magneto.{0,40}(500|overhaul|inspect)"), ("nose tire", r"nose (gear )?tire"), ("main tire", r"mains? .{0,8}tires?"),
+    ("spark plug", r"spark plugs? .{0,20}(replac|new)|(replac|(?<!re-)(?<!re)install|chang)\w* .{0,20}(spark )?plugs\b"),
+    ("magneto", r"\bmag(neto)?s?\b.{0,40}(500|overhaul|o/h|replac|inspect|removed|install)|(replac|remov|install)\w* .{0,25}\bmag(neto)?s?\b"), ("nose tire", r"nose (gear )?tire"), ("main tire", r"mains?\)? .{0,20}tires?"),
 ]
 
 
@@ -26,13 +26,23 @@ def ad_numbers(text: str) -> set[str]:
     return {"-".join(m) for m in AD_NUMBER.findall(text or "")}
 
 
+SIDES = {"left": r"\b(left|l/?h)\b", "right": r"\b(right|r/?h)\b"}
+
+
+def _side_fits(name: str, text: str) -> bool:
+    """False if the item is for one side and the entry only names the other."""
+    side = next((s for s in SIDES if re.search(rf"\b{s}\b", name)), None)
+    other = {"left": "right", "right": "left"}.get(side)
+    return not side or bool(re.search(SIDES[side], text)) or not re.search(SIDES[other], text)
+
+
 def suggest(items: list, text: str) -> list[int]:
     """Items an entry seems to be about."""
     ads, low, out = ad_numbers(text), (text or "").lower(), []
     for it in items:
         if ads & ad_numbers(f"{it['name']} {it['reference'] or ''}"):
             out.append(it["id"])
-        elif any(key in it["name"].lower() and re.search(pattern, low) for key, pattern in HINTS):
+        elif any(key in it["name"].lower() and re.search(pattern, low) for key, pattern in HINTS) and _side_fits(it["name"].lower(), low):
             out.append(it["id"])
     return out
 
@@ -106,11 +116,11 @@ def files_for(conn, target: str, target_id: int) -> list:
 
 
 def proof(conn, aircraft_id: int) -> dict[int, int]:
-    """For each item, the entry that backs its last sign-off: same day, or later."""
+    """For each item, the entry that backs its last sign-off: that day or later, or within an hour on the tach."""
     rows = conn.execute("SELECT i.id AS item, e.id AS entry FROM items i JOIN links l ON l.target = 'item' AND l.target_id = i.id "
                         "AND l.source = 'entry' JOIN log_entries e ON e.id = l.source_id "
-                        "WHERE i.aircraft_id = ? AND i.last_done_date IS NOT NULL AND e.date >= i.last_done_date "
-                        "ORDER BY e.date DESC", (aircraft_id,))
+                        "WHERE i.aircraft_id = ? AND (e.date >= i.last_done_date OR (i.last_done_date IS NULL AND i.meter = 'tach' "
+                        "AND ABS(e.tach - i.last_done_hours) <= 1)) ORDER BY e.date DESC", (aircraft_id,))
     return {r["item"]: r["entry"] for r in rows}
 
 
@@ -141,9 +151,13 @@ def import_bundle(conn, aircraft_id: int, stream) -> dict:
     logbook.json: {"files": [{"path", "title", "kind", "book", "read_pages": [..]}],
                    "entries": [{"file": <path>, "page", "book", "date", "tach", "total_time", "text",
                                 "signed_by", "check_note", "items": [<item name>]}],
-                   "ads": [{"number", "title", "status", "note", "effective", "file", "page"}]}
+                   "ads": [{"number", "title", "status", "note", "effective", "file", "page"}],
+                   "details": {"make_model", "serial", "engine", "propeller"},
+                   "clocks": [{"component", "total", "meter", "reading", "basis"}],
+                   "sign_offs": [{"item", "date", "hours", "by", "notes"}]}
+    Details and clocks only fill in what's blank, and a sign-off only counts for an item with no date or hours yet.
     """
-    counts = {"files": 0, "entries": 0, "links": 0, "ads": 0, "already_here": 0}
+    counts = {"files": 0, "entries": 0, "links": 0, "ads": 0, "already_here": 0, "sign_offs": 0}
     try:
         z = zipfile.ZipFile(stream)
         data = json.loads(z.read("logbook.json"))
@@ -175,6 +189,18 @@ def import_bundle(conn, aircraft_id: int, stream) -> dict:
         for a in data.get("ads", []):
             counts["ads"] += advisories.record(conn, aircraft_id, a["number"], a["title"], a["status"], a.get("note"),
                                                _day(a.get("effective")), ids.get(a.get("file")), a.get("page"))
+        for col in ("make_model", "serial", "engine", "propeller"):
+            if (data.get("details") or {}).get(col):
+                conn.execute(f"UPDATE aircraft SET {col} = ? WHERE id = ? AND COALESCE({col}, '') = ''", (data["details"][col], aircraft_id))
+        have = db.clocks(conn, aircraft_id)
+        for c in data.get("clocks", []):
+            if c["component"] not in have:
+                db.set_clock(conn, aircraft_id, c["component"], float(c["total"]), c.get("meter", "tach"), float(c["reading"]), c.get("basis"))
+        for d in data.get("sign_offs", []):
+            it = next((i for i in items if i["name"].lower() == d["item"].lower()), None)
+            if it and it["last_done_date"] is None and it["last_done_hours"] is None:
+                db.sign_off_item(conn, it["id"], _day(d["date"]), d.get("hours"), d.get("by"), d.get("notes"))
+                counts["sign_offs"] += 1
         conn.commit()
     except (KeyError, TypeError, ValueError, sqlite3.Error) as err:
         conn.rollback()

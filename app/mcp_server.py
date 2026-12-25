@@ -4,6 +4,7 @@ Mounted by app.main at /mcp. Access is checked by app.main's MCPAuth wrapper.
 """
 from __future__ import annotations
 
+import functools
 from datetime import date
 
 from mcp.server.mcpserver import Image, MCPServer
@@ -23,16 +24,17 @@ mcp = MCPServer(
     ),
 )
 
-_conn_factory = None
+_c = db.current
 
 
-def bind(conn_factory):
-    global _conn_factory
-    _conn_factory = conn_factory
-
-
-def _c():
-    return _conn_factory()
+def tool(fn):
+    """Register a tool that runs with its own database connection."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        with db.scope():
+            return fn(*args, **kwargs)
+    mcp.tool()(run)
+    return fn
 
 
 def _ac(tail: str | None):
@@ -68,7 +70,7 @@ def _due_dict(it, d):
             "last_done_date": it["last_done_date"], "last_done_hours": it["last_done_hours"]}
 
 
-@mcp.tool()
+@tool
 def get_status(tail: str | None = None) -> dict:
     """Current Hobbs/tach, every maintenance item with when it's due, VOR status, oil trend and open squawks."""
     ac = _ac(tail)
@@ -87,7 +89,7 @@ def get_status(tail: str | None = None) -> dict:
     }
 
 
-@mcp.tool()
+@tool
 def sign_off_item(item: str, done_date: str, done_hours: float | None = None, by_whom: str | None = None,
                   notes: str | None = None, next_due_date: str | None = None, next_due_hours: float | None = None,
                   tail: str | None = None) -> dict:
@@ -102,7 +104,7 @@ def sign_off_item(item: str, done_date: str, done_hours: float | None = None, by
     return {"signed_off": it["name"], **now}
 
 
-@mcp.tool()
+@tool
 def save_item(name: str, interval_months: int | None = None, interval_days: int | None = None,
               interval_hours: float | None = None, meter: str = "tach", category: str = "inspection",
               reference: str | None = None, required: str | None = None, end_of_month: bool = False, last_done_date: str | None = None,
@@ -130,7 +132,7 @@ def save_item(name: str, interval_months: int | None = None, interval_days: int 
     return next(x for x in get_status(ac["tail"])["items"] if x["name"].lower() == name.lower())
 
 
-@mcp.tool()
+@tool
 def log_vor_check(check_date: str, method: str, signed_by: str, bearing_error: float | None = None,
                   bearing_error_2: float | None = None, place: str | None = None, notes: str | None = None,
                   tail: str | None = None) -> dict:
@@ -144,7 +146,7 @@ def log_vor_check(check_date: str, method: str, signed_by: str, bearing_error: f
     return {"within_limits": good, "good_through": v.due_date.isoformat() if v.due_date else None, "status": v.status}
 
 
-@mcp.tool()
+@tool
 def add_squawk(title: str, detail: str | None = None, grounding: bool = False, opened: str | None = None,
                tail: str | None = None) -> dict:
     """Open a squawk. grounding=True if the airplane shouldn't fly until it's fixed."""
@@ -153,7 +155,7 @@ def add_squawk(title: str, detail: str | None = None, grounding: bool = False, o
     return {"id": sid, "title": title, "grounding": grounding}
 
 
-@mcp.tool()
+@tool
 def close_squawk(squawk_id: int, resolution: str, closed: str | None = None, tail: str | None = None) -> dict:
     """Close an open squawk by id (see get_status open_squawks)."""
     ac = _ac(tail)
@@ -161,7 +163,7 @@ def close_squawk(squawk_id: int, resolution: str, closed: str | None = None, tai
     return {"closed": done is not None}
 
 
-@mcp.tool()
+@tool
 def log_oil(quarts: float, tach: float | None = None, oil_change: bool = False, added_date: str | None = None,
             notes: str | None = None, tail: str | None = None) -> dict:
     """Log oil added outside a logged flight. oil_change=True for a full change (resets consumption).
@@ -171,7 +173,7 @@ def log_oil(quarts: float, tach: float | None = None, oil_change: bool = False, 
     return {"tach": tach, "oil": db.status_summary(_c(), ac["id"])["oil"]}
 
 
-@mcp.tool()
+@tool
 def undo_last() -> dict:
     """Undo the most recent change, whether it was made here or on the web pages. Confirm with the user first."""
     c = _c()
@@ -179,14 +181,14 @@ def undo_last() -> dict:
     return {"undone": r["label"] if r and db.undo(c, r["id"]) else None}
 
 
-@mcp.tool()
+@tool
 def recent_flights(limit: int = 10, tail: str | None = None) -> list[dict]:
     """Most recent flights with Hobbs, tach and oil added."""
     ac = _ac(tail)
     return [dict(r) for r in db.flights(_c(), ac["id"], max(1, min(limit, 200)))]
 
 
-@mcp.tool()
+@tool
 def import_foreflight_entries(entries: list[dict]) -> dict:
     """Import ForeFlight logbook entries exactly as the ForeFlight connector's list_logbook_entries or
     get_logbook_entry returns them. Safe to repeat: entries already here are updated, not duplicated.
@@ -210,13 +212,13 @@ def _entry_dict(e):
             "items": [i["name"] for i in e["items"]]}
 
 
-@mcp.tool()
+@tool
 def search_logbook(words: str = "", book: str = "", tail: str | None = None, limit: int = 30) -> list[dict]:
     """Find maintenance logbook entries containing every word, newest first. book: airframe, engine, propeller or avionics."""
     return [_entry_dict(e) for e in logbook.search(_c(), _ac(tail)["id"], words, book, min(limit, 200))]
 
 
-@mcp.tool()
+@tool
 def next_unread_page(tail: str | None = None) -> list:
     """The next scanned logbook page nobody has typed in, as an image, with the item names it could be linked to."""
     ac = _ac(tail)
@@ -231,7 +233,7 @@ def next_unread_page(tail: str | None = None) -> list:
     return [note, Image(data=library.page_image(f, pages[0], 1600).read_bytes(), format="jpeg")]
 
 
-@mcp.tool()
+@tool
 def add_logbook_entries(entries: list[dict], file_id: int | None = None, page: int | None = None, tail: str | None = None) -> dict:
     """Save entries typed in from a logbook page and mark the page as read. Pass an empty list for a page with none.
 
@@ -263,7 +265,7 @@ def add_logbook_entries(entries: list[dict], file_id: int | None = None, page: i
 
 # --- costs and ADs ---------------------------------------------------------
 
-@mcp.tool()
+@tool
 def log_expense(category: str, amount: float, expense_date: str | None = None, vendor: str | None = None, notes: str | None = None,
                 monthly: bool = False, tail: str | None = None) -> dict:
     """Record a cost. category: fuel, maintenance, hangar, insurance, subscriptions, other or upgrade. monthly repeats it."""
@@ -274,7 +276,7 @@ def log_expense(category: str, amount: float, expense_date: str | None = None, v
     return {"saved": True}
 
 
-@mcp.tool()
+@tool
 def list_ads(status: str = "new", tail: str | None = None) -> list[dict]:
     """Airworthiness directives by status: new, earlier (not reviewed), applies, done, not_applicable, superseded, or all."""
     return [{k: n[k] for k in ("id", "ad_number", "title", "abstract", "url", "published", "status", "note")}
@@ -282,7 +284,7 @@ def list_ads(status: str = "new", tail: str | None = None) -> list[dict]:
             for n in advisories.notices(_c(), _ac(tail)["id"]) if status in ("all", n["status"])]
 
 
-@mcp.tool()
+@tool
 def answer_ad(ad_id: int, status: str, note: str | None = None, tail: str | None = None) -> dict:
     """Record whether an AD applies: applies, done, not_applicable or superseded, with the reason in note.
 

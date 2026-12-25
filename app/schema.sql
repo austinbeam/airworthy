@@ -213,3 +213,34 @@ CREATE TABLE IF NOT EXISTS ad_notices (
     page          INTEGER,
     UNIQUE (aircraft_id, document)
 );
+
+-- Flights planned in ForeFlight, in any aircraft.
+CREATE TABLE IF NOT EXISTS planned_flights (
+    id          INTEGER PRIMARY KEY,
+    plan_id     TEXT NOT NULL UNIQUE,
+    tail        TEXT NOT NULL,
+    date        TEXT NOT NULL,             -- at the departure airport
+    local_time  TEXT,
+    route_from  TEXT,
+    route_to    TEXT,
+    route       TEXT,
+    rules       TEXT,
+    altitude    INTEGER,
+    departs     TEXT NOT NULL,             -- UTC
+    arrives     TEXT NOT NULL,
+    ete_min     INTEGER,
+    fuel_gal    REAL                       -- total with taxi, no reserve
+);
+
+-- Fuel used per flight, sent from burnplan. flight_id is set once the logbook entry is here.
+CREATE TABLE IF NOT EXISTS burns (
+    id           INTEGER PRIMARY KEY,
+    key          TEXT NOT NULL UNIQUE,
+    aircraft_id  INTEGER NOT NULL REFERENCES aircraft(id),
+    date         TEXT NOT NULL,
+    route_from   TEXT,
+    route_to     TEXT,
+    gallons      REAL NOT NULL,
+    minutes      INTEGER,
+    flight_id    INTEGER
+);

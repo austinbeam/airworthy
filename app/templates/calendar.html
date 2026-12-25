@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block content %}<div class="w page"><section><h1>Calendar</h1>
+<p style="margin-top:12px;max-width:60ch">Google Calendar, or any other calendar app, can subscribe to your planned flights and due dates. A flight is marked flown once its logbook entry arrives.</p>
+{% if reachable %}<p style="margin-top:18px"><a class="btn pri" href="{{ google }}" target="_blank" rel="noopener">Add to Google Calendar</a></p>
+<p class="mut" style="margin-top:12px;max-width:60ch">If that button doesn't work, open Google Calendar on a computer, choose Other calendars, then From URL, and paste the address below. Google checks for changes on its own schedule, which can take up to a day.</p>
+{% else %}<p class="note">Google can't reach this address yet. Set up the tunnel and <b>MCP_ALLOWED_HOSTS</b> first (see "Use it from Claude" in the README). A calendar app on your home network can use it now.</p>{% endif %}
+<label style="margin-top:20px">Address<input readonly value="{{ url }}"></label><p class="s mut">Anyone with this address can see the calendar, so keep it private.</p>
+<form method="post"><h2 style="margin-top:28px">What to show</h2>
+<label>Flights<select name="flights">{% for k, t in flights.items() %}<option value="{{ k }}"{% if choice.flights == k %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+<label>Due dates<select name="due">{% for k, t in due_dates.items() %}<option value="{{ k }}"{% if choice.due == k %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+<button class="btn pri">Save</button></form>
+<form method="post"><input type="hidden" name="flights" value="{{ choice.flights }}"><input type="hidden" name="due" value="{{ choice.due }}"><input type="hidden" name="new_address" value="1"><h2 style="margin-top:28px">Shared it by mistake?</h2><p class="mut">A new address turns off the old one. You'll need to subscribe again.</p><button class="btn">Make a new address</button></form>
+</section></div>{% endblock %}

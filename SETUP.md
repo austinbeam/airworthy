@@ -71,11 +71,15 @@ That brings over flights, oil, reminders, squawks and the current meters.
 2. Fill in **Hobbs start/end** and **Tach start/end** on every entry for this airplane.
 3. Now and then, export your logbook from ForeFlight on the web as CSV and upload it from **Flights > Import a logbook file**. Re-uploading the same file is safe.
 
+To skip step 3, set up the automatic sync (see "Automatic sync" in the README). The connector can't see ForeFlight's Hobbs and tach fields, so also type them in the remarks: `Tach 1503.2, Hobbs 2003.7, oil 1 qt`.
+
 Flights in other aircraft in your logbook (rentals, clubs) are skipped automatically.
 
 ## 5. Optional extras
 
 - **Use it from Claude** (log entries and check what's due from chat, and sync ForeFlight automatically): see "Use it from Claude" in the README.
+- **Google Calendar**: planned flights and due dates, from **More > Calendar**. It needs the same tunnel as the Claude connector.
+- **burnplan**: open a planned flight in it, and send the fuel used back. See the README.
 - **Home Assistant** sensor and push reminders: see the README.
 - **Email reminders**: fill in the SMTP_ settings in `.env`. Reminders go out once a day, only when something is due soon, overdue or has changed.
 

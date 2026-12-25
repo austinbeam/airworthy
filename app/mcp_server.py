@@ -5,12 +5,12 @@ Mounted by app.main at /mcp. Access is checked by app.main's MCPAuth wrapper.
 from __future__ import annotations
 
 import functools
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from . import actions, advisories, costs, db, due, foreflight, library, logbook
+from . import actions, advisories, costs, db, due, foreflight, library, logbook, plans
 
 mcp = MCPServer(
     name="airworthy",
@@ -20,6 +20,7 @@ mcp = MCPServer(
         "Call get_status first. Maintenance hours are tach unless an item says hobbs. "
         "Maintenance logbooks are scanned pages plus typed-in entries: search_logbook answers history questions, and "
         "next_unread_page with add_logbook_entries types in new scans. "
+        "To copy ForeFlight in, call start_foreflight_sync and follow what it returns. "
         "Confirm with the user before signing off an item or closing a squawk, and never invent meter readings."
     ),
 )
@@ -79,7 +80,9 @@ def get_status(tail: str | None = None) -> dict:
         "tail": ac["tail"], "vfr": {"status": s["vfr"].status, "text": s["vfr"].text},
         "ifr": {"status": s["ifr"].status, "text": s["ifr"].text}, "tach_hours_per_month": s["pace"],
         "total_time": {k: {"hours": v["now"], "basis": v["basis"], "stale": v["stale"]} for k, v in s["clocks"].items()},
-        "overall": s["worst"], "hours": s["hours"],
+        "overall": s["worst"], "hours": s["hours"], "flights_since_tach_reading": s["unmetered"],
+        "planned_flights": [{k: p[k] for k in ("date", "local_time", "route_from", "route_to", "rules", "burnplan")}
+                            | {"records_say": p["check"].text} for p in plans.upcoming(_c(), ac)],
         "items": [{**_due_dict(v.item, v.due), "required": v.item["required"], "summary": v.text,
                    "expected": v.lands and v.lands.isoformat()} for v in s["views"]],
         "vor": {"status": s["vor"].status, "good_through": s["vor"].due_date and s["vor"].due_date.isoformat(),
@@ -194,12 +197,50 @@ def recent_flights(limit: int = 10, tail: str | None = None) -> list[dict]:
 
 
 @tool
+def log_meters(tach: float | None = None, hobbs: float | None = None, reading_date: str | None = None, tail: str | None = None) -> dict:
+    """Record the tach and/or Hobbs as they read now (or on reading_date), when a flight came over without them."""
+    ac = _ac(tail)
+    day = date.fromisoformat(reading_date).isoformat() if reading_date else date.today().isoformat()
+    _, where = actions.log_meters(_c(), ac["id"], day, tach, hobbs)
+    return {**where, "hours": db.current_hours(_c(), ac["id"])}
+
+
+@tool
+def start_foreflight_sync() -> dict:
+    """Start here to copy ForeFlight into airworthy. Returns what to fetch from the ForeFlight connector and where to put it."""
+    last = db.get_setting(_c(), "foreflight_synced")
+    since = date.fromisoformat(last[:10]) - timedelta(days=30) if last else date.today() - timedelta(days=365)
+    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return {
+        "last_synced": last, "aircraft": [a["tail"] for a in db.all_aircraft(_c())],
+        "steps": [
+            f"1. ForeFlight list_logbook_entries with start_date {since.isoformat()} and status approved. Read every page.",
+            "2. import_foreflight_entries with those entries. You can leave out passenger_details, people and airports.",
+            f"3. ForeFlight list_flights with departure_start {now}. Read every page.",
+            f"4. save_planned_flights with those flights and complete_from {now}, even if there are none, so deleted plans go away.",
+            "5. If the result says a tach reading is needed, tell the user which flights and ask for the tach (log_meters). Never estimate it.",
+        ]}
+
+
+@tool
+def save_planned_flights(flights: list[dict], complete_from: str | None = None) -> dict:
+    """Save planned flights as the ForeFlight connector's list_flights returns them. They go on the calendar feed.
+    Each needs flight_plan_id, from, to, departure_time, flight_time_seconds and aircraft.aircraft_tail_number;
+    route, flight_rules, cruise_altitude_ft and fuel are used if present. Pass complete_from (the departure_start you
+    listed with) only if this is every flight from then on: plans missing from the list are then removed."""
+    return plans.save(_c(), [plans.from_connector(p) for p in flights], complete_from)
+
+
+@tool
 def import_foreflight_entries(entries: list[dict]) -> dict:
     """Import ForeFlight logbook entries exactly as the ForeFlight connector's list_logbook_entries or
     get_logbook_entry returns them. Safe to repeat: entries already here are updated, not duplicated.
-    Entries in aircraft not set up here are skipped."""
-    mapped = [foreflight.from_connector(e) for e in entries if e.get("logbook_entry_id") and e.get("date")]
-    return db.import_flights(_c(), mapped)
+    Entries in aircraft not set up here, and drafts, are skipped."""
+    out = db.import_flights(_c(), foreflight.approved(entries))
+    db.set_setting(_c(), "foreflight_synced", datetime.now().isoformat(timespec="minutes"))
+    plans.match_burns(_c())
+    need = {a["tail"]: u for a in db.all_aircraft(_c()) if (u := db.unmetered(_c(), a["id"]))}
+    return {**out, "tach_reading_needed": need}
 
 
 def http_app(allowed_hosts: list[str] | None = None):

@@ -2,6 +2,7 @@
 {% macro line(href, title, text, cls='') %}<a class="row lnk" href="{{ base }}/{{ href }}"><div><h3>{{ title }}</h3><p class="{{ cls }}">{{ text }}</p></div><svg viewBox="0 0 24 24" width="20" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>{% endmacro %}
 <div class="w page"><section><h1>{{ ac.tail }}</h1><h2 style="margin-top:24px">Flying</h2>
 {{ line('flights', 'Flights', 'Last flight ' ~ show(last_flight.date) if last_flight else 'None yet') }}
+{{ line('calendar', 'Calendar', 'Planned flights and due dates in Google Calendar') }}
 {{ line('oil', 'Oil', s.oil.periods[-1].hrs_per_qt ~ ' tach hours per quart' if s.oil.periods else 'No trend yet') }}
 {{ line('vor', 'VOR checks', 'Good through ' ~ show(s.vor.due_date) if s.vor.due_date and s.vor.days_left >= 0 else 'Not current', '' if s.vor.due_date and s.vor.days_left >= 0 else 'overdue') }}
 {{ line('costs', 'Costs', '$' ~ '{:,.0f}'.format(money.per_hour) ~ ' an hour over the past year' if money.per_hour else 'Add fuel, shop bills and hangar') }}

@@ -6,16 +6,17 @@ import os
 import re
 import secrets
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.background import BackgroundTask
 
-from . import actions, advisories, backup, costs, db, due, foreflight, insights, library, logbook, mcp_server, notify
+from . import actions, advisories, backup, costs, db, due, foreflight, insights, library, logbook, mcp_server, notify, plans
 
 APP_NAME = os.environ.get("APP_NAME", "airworthy")
 HERE = Path(__file__).parent
@@ -37,7 +38,6 @@ def _notify():
 
 async def _notifier_loop():
     hour = int(os.environ.get("NOTIFY_HOUR", "7"))
-    from datetime import datetime
     while True:
         if datetime.now().hour >= hour:
             await asyncio.to_thread(_notify)
@@ -135,10 +135,10 @@ async def guard(request: Request, call_next):
     path = request.url.path
     public = "cf-connecting-ip" in request.headers or request.url.hostname in _allowed
     if public and os.environ.get("PUBLIC_UI") != "1" and path != "/mcp" \
-            and not path.startswith(("/mcp/", "/api/foreflight/")):
+            and not path.startswith(("/mcp/", "/api/foreflight/", "/calendar/")):
         return JSONResponse({"error": "not available on this address"}, 404)
     # Browsers label requests that another website triggered; none of those should change anything here.
-    if request.method == "POST" and path.startswith(("/a/", "/aircraft")) \
+    if request.method == "POST" and path.startswith(("/a/", "/aircraft", "/burnplan")) \
             and request.headers.get("sec-fetch-site") == "cross-site":
         return JSONResponse({"error": "cross-site request refused"}, 403)
     return await call_next(request)
@@ -258,7 +258,7 @@ def today_page(request: Request, tail: str):
     return page(request, "today.html", ac, s=s, tab="today",
                 headline=insights.headline(s["vfr"], s["ifr"]),
                 tape=insights.tape(s["views"], s["hours"]["tach"]),
-                visit=insights.shop_visit(s["views"], date.today()))
+                visit=insights.shop_visit(s["views"], date.today()), planned=plans.upcoming(conn(), ac)[:3])
 
 
 @app.get("/a/{tail}/items", response_class=HTMLResponse)
@@ -342,7 +342,15 @@ def flights_page(request: Request, tail: str, all: int = 0):
         months[-1]["flights"].append(f)
         months[-1]["hours"] += f["total_time"] or 0
     return page(request, "flights.html", ac, tab="more", months=months if all else months[:6],
-                more=not all and len(months) > 6, total=len(rows))
+                more=not all and len(months) > 6, total=len(rows), synced=db.get_setting(conn(), "foreflight_synced"),
+                waiting=conn().execute("SELECT * FROM burns WHERE aircraft_id = ? AND flight_id IS NULL ORDER BY date DESC", (ac["id"],)).fetchall())
+
+
+@app.post("/a/{tail}/meters")
+def log_meters(tail: str, date_: str = Form(..., alias="date"), tach: str = Form(""), hobbs: str = Form(""), next: str = Form("")):
+    ac = _aircraft_or_404(tail)
+    undo_id, _ = actions.log_meters(conn(), ac["id"], _day(date_), _f(tach), _f(hobbs))
+    return back(ac["tail"], next, saved=undo_id)
 
 
 @app.post("/a/{tail}/flights")
@@ -770,9 +778,58 @@ async def import_csv(request: Request, tail: str, file: UploadFile = File(...)):
     result = error = None
     try:
         result = db.import_flights(conn(), foreflight.parse_csv(text))
+        plans.match_burns(conn())
     except ValueError as e:
         error = str(e)
     return page(request, "import.html", ac, status=400 if error else 200, tab="more", result=result, error=error)
+
+
+# --- calendar and burnplan -------------------------------------------------
+
+@app.get("/calendar/{name}")
+def calendar_feed(name: str):
+    """The feed a calendar app subscribes to. The secret in its address is the only key."""
+    if not secrets.compare_digest(name.encode(), (plans.calendar_settings(conn())["secret"] + ".ics").encode()):
+        raise HTTPException(404, "No such calendar")
+    return Response(plans.feed(conn()), media_type="text/calendar; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/a/{tail}/calendar", response_class=HTMLResponse)
+def calendar_page(request: Request, tail: str):
+    choice = plans.calendar_settings(conn())
+    base = f"https://{_allowed[0]}" if _allowed else str(request.base_url).rstrip("/")
+    url = f"{base}/calendar/{choice['secret']}.ics"
+    return page(request, "calendar.html", _aircraft_or_404(tail), tab="more", choice=choice, url=url, reachable=bool(_allowed),
+                google="https://calendar.google.com/calendar/r?" + urlencode({"cid": "webcal://" + url.split("://", 1)[1]}),
+                flights=plans.FLIGHTS, due_dates=plans.DUE_DATES)
+
+
+@app.post("/a/{tail}/calendar")
+def save_calendar(tail: str, flights: str = Form("mine"), due_: str = Form("required", alias="due"), new_address: str = Form("")):
+    ac = _aircraft_or_404(tail)
+    if flights not in plans.FLIGHTS or due_ not in plans.DUE_DATES:
+        raise ValueError("Pick one of the choices.")
+    db.set_setting(conn(), "calendar_flights", flights)
+    db.set_setting(conn(), "calendar_due", due_)
+    if new_address:
+        db.set_setting(conn(), "calendar_secret", secrets.token_hex(20))
+    return RedirectResponse(f"/a/{ac['tail']}/calendar", 303)
+
+
+@app.get("/burnplan", response_class=HTMLResponse)
+def burnplan_page(request: Request):
+    """Opened by burnplan's Send button. The flights are after the # in the address, so the page's script reads them."""
+    return templates.TemplateResponse(request, "burnplan.html", {"ac": None})
+
+
+@app.post("/burnplan")
+def save_burnplan(f: list[str] = Form(...)):
+    burns = [plans.parse_burn(x) for x in f]
+    n = plans.save_burns(conn(), burns)
+    if not n["saved"]:
+        raise ValueError("None of those flights are in an aircraft kept here.")
+    tail = next(b["tail"] for b in burns if db.aircraft_by_tail(conn(), b["tail"]))
+    return RedirectResponse(f"/a/{tail}/flights", 303)
 
 
 # --- JSON API (for the scheduled ForeFlight sync, Home Assistant, burnplan) --
@@ -802,15 +859,25 @@ def api_status():
 def api_foreflight_entries(payload: dict):
     """Body: {"entries": [...]} as returned by the ForeFlight connector's list_logbook_entries."""
     entries = payload.get("entries") or []
-    mapped = [foreflight.from_connector(e) for e in entries if e.get("logbook_entry_id") and e.get("date")]
-    return db.import_flights(conn(), mapped)
+    out = db.import_flights(conn(), foreflight.approved(entries))
+    db.set_setting(conn(), "foreflight_synced", datetime.now().isoformat(timespec="minutes"))
+    plans.match_burns(conn())
+    return out
+
+
+@app.post("/api/foreflight/planned", dependencies=[Depends(require_token)])
+def api_foreflight_planned(payload: dict):
+    """Body: {"flights": [...] as list_flights returns them, "complete_from": "2026-12-01T00:00:00Z"}."""
+    return plans.save(conn(), [plans.from_connector(p) for p in payload.get("flights") or []], payload.get("complete_from"))
 
 
 @app.post("/api/foreflight/csv", dependencies=[Depends(require_token)])
 async def api_foreflight_csv(request: Request):
     text = (await request.body()).decode("utf-8", errors="replace")
     try:
-        return db.import_flights(conn(), foreflight.parse_csv(text))
+        out = db.import_flights(conn(), foreflight.parse_csv(text))
+        plans.match_burns(conn())
+        return out
     except ValueError as e:
         return JSONResponse({"error": str(e)}, 400)
 

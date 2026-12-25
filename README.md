@@ -69,15 +69,30 @@ ForeFlight on the web: Logbook, then export as CSV. Upload it from **Flights > I
 
 ### Automatic sync
 
-ForeFlight has no public API, so the automatic sync runs as a scheduled Claude task that reads your logbook through the ForeFlight connector and posts new entries here:
+ForeFlight has no public API, so the automatic sync is a scheduled Claude task that reads ForeFlight through its connector and writes here through [airworthy's](#use-it-from-claude-connector). Once both connectors are on, ask Claude to run this every evening:
 
-```
-POST /api/foreflight/entries
-Authorization: Bearer $API_TOKEN
-{"entries": [ ...entries as list_logbook_entries returns them... ]}
-```
+> Sync ForeFlight to airworthy: call start_foreflight_sync and follow its steps.
 
-That needs airworthy reachable from the internet, for example through a Cloudflare Tunnel limited to `/api/foreflight/*`. You can also POST a CSV body to `/api/foreflight/csv`.
+It brings over new logbook entries and every upcoming flight plan. Plans you change or delete in ForeFlight change or disappear here too.
+
+**Tach and Hobbs.** The connector doesn't return ForeFlight's Hobbs and tach fields, so type the readings in the entry's remarks, for example `Tach 1503.2, Hobbs 2003.7, oil 1 qt`. If a flight comes over without a tach reading, the first page and the daily reminder ask for it, because hour-based items can't count that flight yet. Enter it with **+ > Tach or Hobbs reading**. Importing the CSV fills in the real fields.
+
+Any other tool can post the same data with `Authorization: Bearer $API_TOKEN`: `POST /api/foreflight/entries` (`{"entries": [...]}`), `POST /api/foreflight/planned` (`{"flights": [...], "complete_from": "2026-12-01T00:00:00Z"}`), or a CSV body to `/api/foreflight/csv`.
+
+## Calendar
+
+**More > Calendar** gives you a private address that Google Calendar, or any calendar app, can subscribe to. It has your planned flights with their times, route and fuel, marked "Flown" once the logbook entry arrives, and due dates as all-day events. You choose what's in it.
+
+Google has to reach the address, so it needs the tunnel described below. Only the secret address answers there. Google decides how often to look, which can take up to a day, so a last-minute change may show up late.
+
+## burnplan
+
+[burnplan](https://github.com/austinbeam/burnplan) plans fuel tank switching. The two are linked both ways:
+
+- An upcoming flight on the first page has a **Burnplan** button that opens it there with the route, time and fuel filled in.
+- In burnplan, enter airworthy's address under Settings. A finished flight then has a **Send to airworthy** button that brings its gallons used here, onto the matching logbook flight. Your phone has to be able to open airworthy's pages, for example at home.
+
+Set `BURNPLAN_URL` if you host your own copy of burnplan.
 
 ## Moving over from Flight Circle
 
@@ -93,9 +108,9 @@ Reminders keep Flight Circle's exact due dates and hours until you sign them off
 
 ## Use it from Claude (connector)
 
-airworthy has an MCP endpoint at `/mcp`, so Claude can read status and make entries from any chat, including on your phone: "what's coming due?", "sign off the oil change at 3958.4", "log a VOR check at the VOT, +2°", "new squawk: nav light out". The same connector lets a scheduled Claude task copy new ForeFlight logbook entries in (tool `import_foreflight_entries`).
+airworthy has an MCP endpoint at `/mcp`, so Claude can read status and make entries from any chat, including on your phone: "what's coming due?", "sign off the oil change at 3958.4", "log a VOR check at the VOT, +2°", "new squawk: nav light out". The same connector lets a scheduled Claude task copy in new ForeFlight logbook entries and planned flights.
 
-Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `recent_flights`, `search_logbook`, `next_unread_page`, `add_logbook_entries`, `list_ads`, `answer_ad`, `log_expense`, `undo_last`, `import_foreflight_entries`.
+Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `log_meters`, `recent_flights`, `search_logbook`, `next_unread_page`, `add_logbook_entries`, `list_ads`, `answer_ad`, `log_expense`, `undo_last`, `start_foreflight_sync`, `import_foreflight_entries`, `save_planned_flights`.
 
 Set up:
 
@@ -104,7 +119,7 @@ Set up:
 3. In Claude, go to **Settings > Connectors > Add custom connector**. Use the URL `https://airworthy.example.com/mcp/<MCP_URL_SECRET>/` with no authentication.
 4. Recommended: add a Cloudflare WAF rule so only Anthropic's egress range `160.79.104.0/21` can reach `/mcp`, and only Anthropic or your own devices can reach `/api/foreflight/*`.
 
-**The pages themselves have no sign-in.** Requests that arrive through Cloudflare, or on a host in `MCP_ALLOWED_HOSTS`, only reach `/mcp` and `/api/foreflight/*`, which need the secret or token. With another reverse proxy, set `MCP_ALLOWED_HOSTS`, or limit the proxy to those two paths. To open the pages away from home, use a VPN such as Tailscale, or put a sign-in such as Cloudflare Access in front and then set `PUBLIC_UI=1`.
+**The pages themselves have no sign-in.** Requests that arrive through Cloudflare, or on a host in `MCP_ALLOWED_HOSTS`, only reach `/mcp`, `/api/foreflight/*` and `/calendar/*`, which need the secret or token. With another reverse proxy, set `MCP_ALLOWED_HOSTS`, or limit the proxy to those paths. If a sign-in is in front, let `/calendar/*` through so Google can read it. To open the pages away from home, use a VPN such as Tailscale, or put a sign-in such as Cloudflare Access in front and then set `PUBLIC_UI=1`.
 
 Anything with the secret URL can make entries, so treat it like a password. If it leaks, change `MCP_URL_SECRET` and update the connector. Claude Code and any client that can send a header can use `Authorization: Bearer $API_TOKEN` at `https://airworthy.example.com/mcp/` instead.
 
@@ -124,11 +139,6 @@ rest:
 ```
 
 For push reminders, create an automation with a **Webhook** trigger, put its URL in `HA_WEBHOOK_URL`, and send `trigger.json.message` to your phone.
-
-## Roadmap
-
-- Google Calendar: events for planned N-number flights from ForeFlight, updated when plans change, marked flown when the logbook entry arrives; due dates as all-day events.
-- burnplan integration: optional push of fuelings and actual burn per flight.
 
 ## Develop
 

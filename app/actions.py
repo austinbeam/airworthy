@@ -93,6 +93,24 @@ def add_flight(conn, aircraft_id: int, fields: dict) -> int:
     return db.record_undo(conn, "Flight saved.", [db.added("flights", fid)])
 
 
+def log_meters(conn, aircraft_id: int, day: str, tach=None, hobbs=None) -> tuple[int, dict]:
+    """Record a meter reading on the last flight up to that day, or as the starting point if there are none."""
+    if tach is None and hobbs is None:
+        raise ValueError("Enter a tach or Hobbs reading.")
+    was = conn.execute("SELECT MAX(tach_end) AS t FROM flights WHERE aircraft_id = ? AND date = (SELECT MAX(date) FROM flights "
+                       "WHERE aircraft_id = ? AND date < ? AND tach_end IS NOT NULL)", (aircraft_id, aircraft_id, day)).fetchone()["t"]
+    if tach is not None and was is not None and tach < was:
+        raise ValueError(f"The tach read {was:.1f} on an earlier flight, so it can't be {tach:g} now.")
+    f = conn.execute("SELECT * FROM flights WHERE aircraft_id = ? AND date <= ? "
+                     "ORDER BY date DESC, IFNULL(tach_end, 0) DESC, IFNULL(time_out, '') DESC, id DESC LIMIT 1", (aircraft_id, day)).fetchone()
+    table, row_id, end = ("flights", f["id"], "end") if f else ("aircraft", aircraft_id, "base")
+    before = db.before(conn, table, row_id)
+    values = {f"{m}_{end}": v for m, v in (("tach", tach), ("hobbs", hobbs)) if v is not None}
+    conn.execute(f"UPDATE {table} SET {', '.join(k + ' = ?' for k in values)} WHERE id = ?", [*values.values(), row_id])
+    label = " and ".join(f"{m} {v:,.1f}" for m, v in (("Tach", tach), ("Hobbs", hobbs)) if v is not None)
+    return db.record_undo(conn, f"{label} saved.", [before]), {"on_flight_dated": f["date"] if f else None}
+
+
 def delete_flight(conn, aircraft_id: int, flight_id: int) -> int | None:
     was = db.before(conn, "flights", flight_id)
     n = conn.execute("DELETE FROM flights WHERE id = ? AND aircraft_id = ?", (flight_id, aircraft_id)).rowcount

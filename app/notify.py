@@ -30,6 +30,9 @@ def build_digest(conn, today: date | None = None) -> tuple[str, list[str], str]:
         if s["vor"].status != due.OK:
             lines.append(f"{ac['tail']}: VOR check for IFR {s['vor'].status.replace('_', ' ')} "
                          f"({'; '.join(s['vor'].reasons)})")
+        if s["unmetered"]:
+            u = s["unmetered"]
+            lines.append(f"{ac['tail']}: tach reading needed ({u['n']} flight{'' if u['n'] == 1 else 's'} since the last one)")
         if s["oil"]["rising"]:
             now, prev = s["oil"]["periods"][-1], s["oil"]["periods"][-2]
             lines.append(f"{ac['tail']}: oil use rising ({now['hrs_per_qt']} hours per quart since {now['since']}, "

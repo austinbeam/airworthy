@@ -32,6 +32,7 @@
 <button type="button" data-sheet="pick"><b>Sign off maintenance</b><span class="s mut">Rolls the next due date forward</span></button>
 <button type="button" data-sheet="vor"><b>VOR check</b><span class="s mut">Checks the limits for you</span></button>
 <button type="button" data-sheet="oil"><b>Oil added</b><span class="s mut">Updates the trend</span></button>
+<button type="button" data-sheet="meters"><b>Tach or Hobbs reading</b><span class="s mut">When a flight came over without one</span></button>
 <button type="button" data-sheet="squawk"><b>Squawk</b><span class="s mut">Note a problem or ground the airplane</span></button>
 <button type="button" data-sheet="upload"><b>Logbook page or document</b><span class="s mut">Take a photo or choose a PDF</span></button>
 <button type="button" data-href="{{ home }}/costs#new-cost"><b>Cost</b><span class="s mut">Fuel, shop bills, hangar</span></button>
@@ -63,6 +64,10 @@
 <div class="pair"><label>Quarts<input name="quarts" value="1" inputmode="decimal" pattern="[0-9]*[.]?[0-9]+" required></label>{{ day_field() }}</div>
 <label>Tach<input name="hours" inputmode="decimal" pattern="[0-9.]*" value="{{ s.hours.tach if s.hours.tach is not none else '' }}"></label>
 <button class="btn pri">Save oil</button></form>{% endcall %}
+
+{% call sheet('meters', 'Meter reading', 'It goes on your last flight up to this date.') %}<form method="post" action="{{ home }}/meters">{{ next_field }}
+<div class="pair"><label>Tach<input name="tach" inputmode="decimal" pattern="[0-9.]*" placeholder="{{ s.hours.tach if s.hours.tach is not none else '' }}"></label><label>Hobbs<input name="hobbs" inputmode="decimal" pattern="[0-9.]*" placeholder="{{ s.hours.hobbs if s.hours.hobbs is not none else '' }}"></label></div>
+{{ day_field() }}<button class="btn pri">Save reading</button></form>{% endcall %}
 
 {% call sheet('squawk', 'New squawk', 'What did you notice?') %}<form method="post" action="{{ home }}/squawks" enctype="multipart/form-data">{{ next_field }}
 <label>Problem<input name="title" placeholder="Left nav light out" required></label><label>Details<input name="detail"></label>

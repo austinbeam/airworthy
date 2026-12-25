@@ -147,9 +147,16 @@ def current_hours(conn, aircraft_id: int) -> dict[str, float | None]:
     for meter in ("hobbs", "tach"):
         row = conn.execute(
             f"SELECT {meter}_end AS v FROM flights WHERE aircraft_id = ? AND {meter}_end IS NOT NULL "
-            "ORDER BY date DESC, IFNULL(time_out, '') DESC, id DESC LIMIT 1", (aircraft_id,)).fetchone()
+            f"ORDER BY date DESC, {meter}_end DESC LIMIT 1", (aircraft_id,)).fetchone()
         out[meter] = row["v"] if row else ac[f"{meter}_base"]
     return out
+
+
+def unmetered(conn, aircraft_id: int) -> dict | None:
+    """Flights since the last tach reading. Hour-based items don't know about these yet."""
+    r = conn.execute("SELECT COUNT(*) AS n, ROUND(SUM(total_time), 1) AS hours, MAX(date) AS last FROM flights WHERE aircraft_id = ? AND date > "
+                     "IFNULL((SELECT MAX(date) FROM flights WHERE aircraft_id = ? AND tach_end IS NOT NULL), '')", (aircraft_id, aircraft_id)).fetchone()
+    return dict(r) if r["n"] else None
 
 
 # --- flights ---------------------------------------------------------------
@@ -207,6 +214,11 @@ def import_flights(conn, flights: list[dict], create_missing: bool = False) -> d
         if through and f["date"] <= through:
             counts["covered"] += 1
             continue
+        # A meter reading found in free text only counts if it carries on from the last one ("Hobbs 1.4" may be a duration).
+        for field in f.get("read_from_remarks", ()):
+            last = current_hours(conn, ac["id"])[field.removesuffix("_end")]
+            if last is not None and not last <= f[field] <= last + 100:
+                f = {**f, field: None}
         counts[upsert_flight(conn, ac["id"], f)] += 1
     conn.commit()
     counts["skipped_tails"] = sorted(skipped_tails)
@@ -352,6 +364,7 @@ def status_summary(conn, aircraft_id: int, today: date | None = None) -> dict:
         "vfr": insights.flight_check("vfr", views, vor, open_sq, today),
         "ifr": insights.flight_check("ifr", views, vor, open_sq, today),
         "hours": current_hours(conn, aircraft_id),
+        "unmetered": unmetered(conn, aircraft_id),
         "clocks": clocks(conn, aircraft_id),
         "due_items": items,
         "vor": vor,
@@ -376,7 +389,7 @@ def set_setting(conn, key, value):
 # --- undo ------------------------------------------------------------------
 
 UNDO_TABLES = ("items", "item_log", "vor_checks", "squawks", "oil_adds", "flights", "files", "log_entries",
-               "links", "expenses", "clocks", "aircraft", "ad_notices")
+               "links", "expenses", "clocks", "aircraft", "ad_notices", "burns")
 UNDO_KEEP = 50
 
 

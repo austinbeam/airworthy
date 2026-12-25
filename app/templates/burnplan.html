@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block content %}<div class="w page"><section><h1>Fuel from burnplan</h1>
+<form method="post" action="/burnplan" data-burns hidden><div data-list></div><button class="btn pri">Save</button></form>
+<p class="note" data-none>There's nothing here to save. In burnplan, open a finished flight in the Log and tap Send to airworthy.</p>
+</section></div><script src="/static/burnplan.js?v={{ ASSET_VERSION }}" defer></script>{% endblock %}

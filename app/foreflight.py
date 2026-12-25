@@ -35,6 +35,32 @@ def _num(v) -> float | None:
         return None
 
 
+def from_remarks(remarks: str | None) -> dict:
+    """Meter readings and oil typed in the remarks: 'Tach 1503.2, Hobbs 2003.7, oil 1 qt'.
+
+    The connector doesn't return ForeFlight's own Hobbs and tach fields, but it does return remarks."""
+    text, out = remarks or "", {}
+    for meter in ("tach", "hobbs"):
+        m = re.search(rf"\b{meter}(?:\s+(?:in|end|now))?\s*[:=]?\s*(\d[\d,]*(?:\.\d+)?)\b(?!\s*rpm)", text, re.I)
+        if m:
+            out[f"{meter}_end"] = float(m[1].replace(",", ""))
+    m = re.search(r"\boil(?:\s+added)?\s*[:=+]?\s*(\d+(?:\.\d+)?|\.\d+)\s*(?:qts?|quarts?)\b", text, re.I) \
+        or re.search(r"(?<![\d.])(\d+(?:\.\d+)?|\.\d+)\s*(?:qts?|quarts?)\s+(?:of\s+)?oil\b", text, re.I)
+    if m:
+        out["oil_added_qt"] = float(m[1])
+    return out
+
+
+def _fill(flight: dict) -> dict:
+    """Use the remarks for whatever its own fields leave blank."""
+    for k, v in from_remarks(flight["remarks"]).items():
+        if flight.get(k) is None:
+            flight[k] = v
+            if k.endswith("_end"):
+                flight.setdefault("read_from_remarks", []).append(k)
+    return flight
+
+
 def _custom_name(header: str) -> str:
     """'[Numeric]Oil Added' -> 'Oil Added'."""
     return re.sub(r"^\[[^\]]*\]", "", header).strip()
@@ -95,8 +121,14 @@ def parse_csv(text: str) -> list[dict]:
         flight["source"] = "foreflight_csv"
         flight["source_key"] = source_key(tail, d, flight["route_from"], flight["route_to"],
                                           flight["time_out"], flight["total_time"])
-        out.append(flight)
+        out.append(_fill(flight))
     return out
+
+
+def approved(entries: list[dict]) -> list[dict]:
+    """Connector entries ready to import, oldest first. Drafts wait until they're approved in ForeFlight."""
+    return [from_connector(e) for e in sorted(entries, key=lambda e: e.get("date") or "")
+            if e.get("logbook_entry_id") and e.get("date") and e.get("status") != "draft"]
 
 
 def from_connector(entry: dict) -> dict:
@@ -107,7 +139,7 @@ def from_connector(entry: dict) -> dict:
               for k, v in (entry.get("custom_fields") or {}).items()} if isinstance(entry.get("custom_fields"), dict) else {}
     oil = next((v for k, v in custom.items() if OIL_FIELD.search(str(k))), None)
     landings = sum(e.get("count", 0) for e in entry.get("events", []) if e.get("type") == "landing") or None
-    return {
+    return _fill({
         "tail": ac.get("tail_number", ""),
         "date": entry["date"],
         "route_from": route.get("from"),
@@ -126,4 +158,4 @@ def from_connector(entry: dict) -> dict:
         "remarks": entry.get("remarks"),
         "source": "foreflight_api",
         "source_key": "ff:" + entry["logbook_entry_id"],
-    }
+    })

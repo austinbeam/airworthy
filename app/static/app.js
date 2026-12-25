@@ -16,7 +16,7 @@
       hours.value = d.meter === 'hobbs' ? hours.dataset.hobbs : hours.dataset.tach;
       dlg.querySelectorAll('label[data-next]').forEach(l => {
         l.hidden = l.dataset.next !== d.next;
-        $('input', l).required = !l.hidden;
+        $('input, select', l).required = !l.hidden;
       });
     } else if (d.sheet === 'close') {
       $('[data-sub]', dlg).textContent = d.name;

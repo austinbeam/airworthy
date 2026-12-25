@@ -205,6 +205,7 @@ def page(request, name, ac, status=200, **ctx):
         toast = "Undone." if request.query_params["undone"] == "1" else "Can't undo: something newer was logged."
     return templates.TemplateResponse(request, name, {
         "ac": ac, "s": db.status_summary(conn(), ac["id"]), "today": date.today(), "toast": toast, "undo_id": undo_id,
+        "nav_cycles": [due.nav_cycle(date.today(), n) for n in (0, 1, -1)],
         "signer": signer["signed_by"] if signer else "", "vor_limits": due.VOR_MAX_ERROR,
         "vor_labels": VOR_LABELS, "books": library.BOOKS, "proof": logbook.proof(conn(), ac["id"]), **ctx}, status_code=status)
 
@@ -295,7 +296,8 @@ def item_page(request: Request, tail: str, item_id: int):
 @app.post("/a/{tail}/items")
 def save_item(tail: str, id: str = Form(""), name: str = Form(...), category: str = Form("inspection"),
               reference: str = Form(""), required: str = Form(""), interval_months: str = Form(""),
-              interval_days: str = Form(""), interval_hours: str = Form(""), meter: str = Form("tach"),
+              interval_days: str = Form(""), interval_hours: str = Form(""),
+              schedule: str = Form(""), meter: str = Form("tach"),
               end_of_month: str = Form(""), warn_days: str = Form("30"), warn_hours: str = Form("10"),
               last_done_date: str = Form(""), last_done_hours: str = Form(""), due_date_fixed: str = Form(""),
               due_hours_fixed: str = Form(""), notes: str = Form(""), active: str = Form("1")):
@@ -307,7 +309,7 @@ def save_item(tail: str, id: str = Form(""), name: str = Form(...), category: st
         id=_i(id), name=name.strip(), category=category, reference=_s(reference),
         required=required if required in ("vfr", "ifr") else None,
         interval_months=_i(interval_months), interval_days=_i(interval_days), interval_hours=_f(interval_hours),
-        meter=meter, end_of_month=1 if end_of_month else 0, warn_days=30 if warn_d is None else warn_d,
+        schedule="nav" if schedule == "nav" else None, meter=meter, end_of_month=1 if end_of_month else 0, warn_days=30 if warn_d is None else warn_d,
         warn_hours=10 if warn_h is None else warn_h, last_done_date=_s(last_done_date),
         last_done_hours=_f(last_done_hours), due_date_fixed=_s(due_date_fixed), due_hours_fixed=_f(due_hours_fixed),
         notes=_s(notes), active=1 if active == "1" else 0))
@@ -317,9 +319,10 @@ def save_item(tail: str, id: str = Form(""), name: str = Form(...), category: st
 @app.post("/a/{tail}/items/{item_id}/signoff")
 def sign_off(tail: str, item_id: int, done_date: str = Form(...), done_hours: str = Form(""),
              by_whom: str = Form(""), notes: str = Form(""), next_due_date: str = Form(""),
-             next_due_hours: str = Form(""), next: str = Form(""), photo: list[UploadFile] = File([])):
+             next_due_hours: str = Form(""), cycle_expires: str = Form(""), next: str = Form(""), photo: list[UploadFile] = File([])):
     ac = _aircraft_or_404(tail)
-    _item_or_404(ac, item_id)
+    if _item_or_404(ac, item_id)["schedule"] == "nav":
+        next_due_date = _day(cycle_expires) if cycle_expires else ""
     streams = _streams(photo)
     undo_id = actions.sign_off(conn(), item_id, _day(done_date), _f(done_hours), _s(by_whom), _s(notes),
                                _s(next_due_date), _f(next_due_hours), streams)

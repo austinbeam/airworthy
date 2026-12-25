@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS items (
     interval_months   INTEGER,
     interval_days     INTEGER,
     interval_hours    REAL,
+    schedule          TEXT,                               -- nav: expires with the 28-day nav database cycles
     meter             TEXT NOT NULL DEFAULT 'tach',       -- tach | hobbs
     end_of_month      INTEGER NOT NULL DEFAULT 0,         -- calendar-month items due at month end
     warn_days         INTEGER NOT NULL DEFAULT 30,

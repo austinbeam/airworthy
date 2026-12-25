@@ -6,7 +6,7 @@
 {%- endmacro %}
 {% macro sign_attrs(v) -%}
 data-sheet="sign" data-id="{{ v.item.id }}" data-name="{{ v.item.name }}" data-why="{{ v.why }}" data-meter="{{ v.item.meter or 'tach' }}"
-{%- if not (v.item.interval_months or v.item.interval_days or v.item.interval_hours) %} data-next="{{ 'hours' if v.due.due_hours is not none else 'date' }}"{% endif %}
+{%- if v.item.schedule == 'nav' %} data-next="cycle"{% elif not (v.item.interval_months or v.item.interval_days or v.item.interval_hours) %} data-next="{{ 'hours' if v.due.due_hours is not none else 'date' }}"{% endif %}
 {%- endmacro %}
 {% macro item_row(v, tail, bar=false, proof={}) -%}
 <div class="row"><div><h3><a href="/a/{{ tail }}/items/{{ v.item.id }}">{{ v.item.name }}</a></h3>

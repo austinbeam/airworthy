@@ -44,6 +44,7 @@
 {% call sheet('sign', 'Sign off', '') %}<form method="post" data-action="{{ home }}/items/{id}/signoff" enctype="multipart/form-data">{{ next_field }}
 <div class="pair">{{ day_field('done_date') }}<label><span data-meter-label>Tach</span><input name="done_hours" inputmode="decimal" pattern="[0-9.]*" data-tach="{{ s.hours.tach if s.hours.tach is not none else '' }}" data-hobbs="{{ s.hours.hobbs if s.hours.hobbs is not none else '' }}"></label></div>
 <label data-next="hours" hidden>Next due at<input name="next_due_hours" inputmode="decimal" pattern="[0-9.]*"></label>
+<label data-next="cycle" hidden>Cycle you loaded<select name="cycle_expires">{% for c in nav_cycles %}<option value="{{ c.expires }}">{{ ['Current', 'Next', 'Previous'][loop.index0] }}: {{ c.number }}, {{ c.effective.strftime('%b') }} {{ c.effective.day }} to {{ c.expires.strftime('%b') }} {{ c.expires.day }}</option>{% endfor %}</select></label>
 <label data-next="date" hidden>Next due date<input type="date" name="next_due_date"></label>
 <label>Done by<input name="by_whom" placeholder="Name or certificate"></label>
 <label>Notes<input name="notes"></label>

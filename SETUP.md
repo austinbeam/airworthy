@@ -54,7 +54,7 @@ The standard Part 91 items are added for you: annual, oil change, ELT inspection
 Open **Upkeep**. For each item, tap its name and fill in **Last done date** and, for hour-based items, **Last done hours**. Then:
 
 - Fix any interval that doesn't match your airplane (oil change hours, for example).
-- Add your **recurring ADs**, the **prop**, **magnetos**, **TBO**, **tires**, the **nav database**, and anything else your mechanic tracks. Use "Every N months/days/hours" for recurring items, or "fixed due date/hours" for one-offs.
+- Add your **recurring ADs**, the **prop**, **magnetos**, **TBO**, **tires**, the **nav database**, and anything else your mechanic tracks. For the nav database, choose "GPS nav database" under "Or follow a published schedule": it then expires on the real cycle dates, whenever you load it. Use "Every N months/days/hours" for recurring items, or "fixed due date/hours" for one-offs.
 - Set the meter to **tach** or **hobbs** to match how your logbooks track it.
 
 Coming from **Flight Circle**? Skip most of this step. Export its reports into one folder and run:

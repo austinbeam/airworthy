@@ -25,6 +25,32 @@ def add_months(d: date, months: int, end_of_month: bool = False) -> date:
     return date(y, m, last if end_of_month else min(d.day, last))
 
 
+NAV_CYCLE_DAYS = 28
+_NAV_ANCHOR = date(2026, 1, 22)  # cycle 2601
+
+
+@dataclass(frozen=True)
+class NavCycle:
+    """One 28-day navigation database cycle. The FAA, Jeppesen and Garmin all use these dates."""
+    effective: date
+
+    @property
+    def expires(self) -> date:
+        """The day the next cycle takes over (at 0901Z)."""
+        return self.effective + timedelta(days=NAV_CYCLE_DAYS)
+
+    @property
+    def number(self) -> str:
+        """Two digits of the year, then the cycle's place in that year."""
+        return f"{self.effective:%y}{(self.effective.timetuple().tm_yday - 1) // NAV_CYCLE_DAYS + 1:02d}"
+
+
+def nav_cycle(on: date, ahead: int = 0) -> NavCycle:
+    """The cycle in effect on a date, or one a number of cycles after it."""
+    n = (on - _NAV_ANCHOR).days // NAV_CYCLE_DAYS + ahead
+    return NavCycle(_NAV_ANCHOR + timedelta(days=n * NAV_CYCLE_DAYS))
+
+
 @dataclass
 class Due:
     status: str
@@ -48,6 +74,8 @@ def item_due(item: dict, today: date, current_hours: dict[str, float | None]) ->
 
     if item.get("due_date_fixed"):
         due_date = date.fromisoformat(item["due_date_fixed"])
+    elif item.get("schedule") == "nav":
+        due_date = nav_cycle(last_date).expires if last_date else None
     elif last_date and (item.get("interval_months") or item.get("interval_days")):
         candidates = []
         if item.get("interval_months"):
@@ -69,7 +97,10 @@ def item_due(item: dict, today: date, current_hours: dict[str, float | None]) ->
     days_left = hours_left = None
     if due_date is not None:
         days_left = (due_date - today).days
-        if days_left < 0:
+        if item.get("schedule") == "nav" and days_left == 0:  # the new cycle is already in effect
+            status = OVERDUE
+            reasons.append("expired today")
+        elif days_left < 0:
             status = OVERDUE
             reasons.append(f"{-days_left} days past {due_date.isoformat()}")
         elif days_left <= item.get("warn_days", 30):

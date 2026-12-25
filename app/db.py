@@ -83,6 +83,10 @@ def _migrate(conn):
                      "OR reference LIKE '14 CFR 91.207%' OR reference LIKE '14 CFR 91.413%' "
                      "OR reference LIKE '14 CFR 47.40%'")
         conn.execute("UPDATE items SET required = 'ifr' WHERE reference LIKE '14 CFR 91.411%'")
+    if "schedule" not in {r["name"] for r in conn.execute("PRAGMA table_info(items)")}:
+        conn.execute("ALTER TABLE items ADD COLUMN schedule TEXT")
+        conn.execute("UPDATE items SET schedule = 'nav', interval_days = NULL, due_date_fixed = NULL "
+                     "WHERE interval_days = 28 AND name LIKE '%database%'")
     have = {r["name"] for r in conn.execute("PRAGMA table_info(aircraft)")}
     for col, kind in (("serial", "TEXT"), ("propeller", "TEXT"), ("ad_terms", "TEXT"),
                       ("overhaul_cost", "REAL"), ("overhaul_hours", "REAL")):
@@ -216,7 +220,7 @@ def flights(conn, aircraft_id: int, limit: int = 200):
 
 # --- items -----------------------------------------------------------------
 
-ITEM_FIELDS = ["name", "category", "reference", "required", "interval_months", "interval_days", "interval_hours", "meter",
+ITEM_FIELDS = ["name", "category", "reference", "required", "interval_months", "interval_days", "interval_hours", "schedule", "meter",
                "end_of_month", "warn_days", "warn_hours", "last_done_date", "last_done_hours",
                "due_date_fixed", "due_hours_fixed", "notes", "active"]
 
@@ -241,7 +245,8 @@ def sign_off_item(conn, item_id: int, done_date: str, done_hours: float | None, 
                        (item_id, done_date, done_hours, by_whom, notes))
     # Interval items roll forward from this sign-off, so one-off due values
     # (for example carried over from Flight Circle) are cleared. Items with no
-    # interval (ELT battery, tires, TBO) take the next due values given here.
+    # interval (ELT battery, tires, TBO) take the next due values given here, and
+    # so do nav databases, where it's the day the loaded cycle expires.
     it = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
     has_interval = bool(it["interval_months"] or it["interval_days"] or it["interval_hours"])
     conn.execute(

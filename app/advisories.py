@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from . import db, logbook
 
 API = "https://www.federalregister.gov/api/v1/documents.json"
-FIELDS = ["document_number", "title", "abstract", "html_url", "publication_date", "type", "raw_text_url"]
+FIELDS = ["document_number", "title", "abstract", "html_url", "publication_date", "type", "docket_ids"]
 
 
 def terms(ac) -> list[str]:
@@ -42,11 +42,10 @@ def search(term: str, since: str) -> list[dict]:
 
 
 def ad_number(doc: dict) -> str | None:
-    """The AD's own number, from the notice's full text: '2020-26-16 Piper Aircraft, Inc.: Amendment 39-...'."""
-    if doc["type"] != "Rule" or not doc.get("raw_text_url"):
+    """The AD's own number, which a final rule lists beside its docket: 'AD 2015-19-07'."""
+    if doc["type"] != "Rule":
         return None
-    text = _get(doc["raw_text_url"]).decode("utf-8", "replace")
-    m = re.search(r"\b(\d{2,4}-\d{2}-\d{2})(?:\s+R\d)?\s+[^\n]{3,200}?(?:\n[^\n]{0,200}?){0,3}Amendment\s+39", text)
+    m = re.search(r"\bAD (\d{2,4}-\d{2}-\d{2})\b", " ".join(doc.get("docket_ids") or []))
     return m.group(1) if m else None
 
 
@@ -72,6 +71,8 @@ def check(conn, ac, today: date | None = None, find=search, number=ad_number) ->
                 continue
             # Everything from before the watch began goes in a separate list, not the "new" one.
             recent = d["publication_date"] >= (today - timedelta(days=60)).isoformat()
+            if d["type"] != "Rule" and d["publication_date"] < (today - timedelta(days=730)).isoformat():
+                continue  # an old proposal has long since become an AD or been dropped
             conn.execute("INSERT INTO ad_notices (aircraft_id, document, ad_number, title, abstract, url, published, proposed, term, status) "
                          "VALUES (?,?,?,?,?,?,?,?,?,?)",
                          (ac["id"], d["document_number"], num, d["title"], d["abstract"], d["html_url"], d["publication_date"],

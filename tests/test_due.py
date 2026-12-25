@@ -60,3 +60,19 @@ def test_oil_trend_rising():
     iv = [due.OilInterval("a", "b", 10, 1)] * 4 + [due.OilInterval("a", "b", 5, 1)] * 3
     t = due.oil_trend(iv)
     assert t["rising"] and t["recent"] == 0.2
+
+
+def test_nav_cycles_follow_the_published_dates():
+    c = due.nav_cycle(date(2026, 12, 25))
+    assert (c.number, c.effective, c.expires) == ("2613", date(2026, 12, 24), date(2027, 1, 21))
+    assert due.nav_cycle(date(2027, 1, 20)) == c
+    assert due.nav_cycle(date(2027, 1, 21)).number == "2701"
+    assert due.nav_cycle(date(2025, 12, 25)).number == "2513"
+    assert due.nav_cycle(date(2020, 12, 31)).number == "2014"  # a year with 14 cycles
+    # Loaded late in a cycle, it still expires with the cycle.
+    it = {"schedule": "nav", "last_done_date": "2027-01-15", "warn_days": 7}
+    assert due.item_due(it, date(2027, 1, 16), {}).due_date == date(2027, 1, 21)
+    assert due.item_due(it, date(2027, 1, 20), {}).status == due.DUE_SOON
+    assert due.item_due(it, date(2027, 1, 21), {}).status == due.OVERDUE
+    # The next cycle was loaded early.
+    assert due.item_due({**it, "due_date_fixed": "2027-02-18"}, date(2027, 1, 21), {}).status == due.OK

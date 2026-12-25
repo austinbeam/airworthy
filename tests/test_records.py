@@ -150,13 +150,21 @@ def test_ad_watch(conn):
     advisories.record(conn, 1, "2020-26-16", "Wing spar", "done")
     doc = lambda n, day, kind="Rule": dict(document_number=n, title="Airworthiness Directives; Piper", abstract="", html_url="https://x/" + n,
                                            publication_date=day, type=kind)
-    found = [doc("a", "2021-01-15"), doc("b", "2010-01-01"), doc("c", "2026-11-20", "Proposed Rule")]
+    found = [doc("a", "2021-01-15"), doc("b", "2010-01-01"), doc("c", "2026-11-20", "Proposed Rule"), doc("e", "2012-08-02", "Proposed Rule")]
     n = advisories.check(conn, ac, TODAY, find=lambda t, s: found if t == "PA-28-181" else [], number=lambda d: {"a": "2020-26-16"}.get(d["document_number"]))
     rows = {r["document"]: r for r in advisories.notices(conn, 1)}
+    assert "e" not in rows  # an old proposal
     assert n == 1 and rows["c"]["status"] == "new" and rows["b"]["status"] == "earlier"
     assert rows["a"]["status"] == "done" and rows["a"]["url"]  # merged with the record, not repeated
     found.append(doc("d", "2026-11-25"))
     assert advisories.check(conn, ac, TODAY, find=lambda t, s: found if t == "PA-28-181" else [], number=lambda d: "2026-20-01") == 1
+
+
+def test_ad_number_comes_from_the_docket_list():
+    doc = {"type": "Rule", "docket_ids": ["Docket No. FAA-2007-0218", "Amendment 39-18269", "AD 2015-19-07"]}
+    assert advisories.ad_number(doc) == "2015-19-07"
+    assert advisories.ad_number({**doc, "type": "Proposed Rule"}) is None
+    assert advisories.ad_number({"type": "Rule", "docket_ids": None}) is None
 
 
 def test_pages_and_photo_signoff():

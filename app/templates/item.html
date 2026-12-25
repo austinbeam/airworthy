@@ -9,6 +9,7 @@
 <div class="pair">{{ choice('Kind', 'category', [('inspection','Inspection'),('ad','AD'),('component','Component'),('admin','Paperwork')], 'inspection') }}{{ choice('Required for', 'required', [('','Recommended only'),('vfr','Any flight'),('ifr','IFR only')]) }}</div>
 <label>Reference<input name="reference" value="{{ val('reference') }}" placeholder="AD number or regulation"></label>
 <h2>Repeats every</h2><div class="pair">{{ num('Hours', 'interval_hours') }}{{ choice('Meter', 'meter', [('tach','Tach'),('hobbs','Hobbs')], 'tach') }}{{ num('Months', 'interval_months') }}{{ num('Days', 'interval_days') }}</div>
+{{ choice('Or follow a published schedule', 'schedule', [('','No'),('nav','GPS nav database (28-day cycles)')]) }}
 <label class="check"><input type="checkbox" name="end_of_month" value="1"{% if it and it.end_of_month %} checked{% endif %}>Good to the end of the month</label>
 <h2>Last done</h2><div class="pair"><label>Date<input type="date" name="last_done_date" value="{{ val('last_done_date') }}"></label>{{ num('Hours', 'last_done_hours') }}</div>
 <h2>Or due once at</h2><div class="pair"><label>Date<input type="date" name="due_date_fixed" value="{{ val('due_date_fixed') }}"></label>{{ num('Hours', 'due_hours_fixed') }}</div>

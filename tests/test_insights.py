@@ -65,3 +65,24 @@ def test_flight_circle_flights_are_not_doubled(tmp_path):
     flight = lambda d, k: dict(date=d, source="foreflight", source_key=k, total_time=1.0, aircraft_tail="N12345", tail="N12345")
     n = db.import_flights(c, [flight("2026-11-11", "a"), flight("2026-11-20", "b")])
     assert (n["covered"], n["added"]) == (1, 1)
+
+
+def test_nav_database_becomes_a_schedule(tmp_path):
+    path = str(tmp_path / "old.db")
+    c = db.connect(path)
+    db.create_aircraft(c, "N12345", None, None, None, None, None)
+    db.save_item(c, dict(aircraft_id=1, name="Nav database update", interval_days=28, last_done_date="2026-10-23"))
+    c.execute("ALTER TABLE items DROP COLUMN schedule")
+    c.commit()
+    c.close()
+    c = db.connect(path)
+    get = lambda: dict(c.execute("SELECT * FROM items WHERE name LIKE 'Nav%'").fetchone())
+    it = get()
+    assert (it["schedule"], it["interval_days"]) == ("nav", None)
+    d = due.item_due(it, TODAY, {})
+    v = insights.view(it, d, None, TODAY)
+    assert (v.text, v.why) == ("Lapsed Oct 29", "Cycle 2610, expired Oct 29")
+    db.sign_off_item(c, it["id"], "2026-12-20", None, next_due_date="2027-01-21")  # next cycle, loaded early
+    assert due.item_due(get(), TODAY, {}).due_date == date(2027, 1, 21)
+    db.sign_off_item(c, it["id"], "2026-12-20", None)
+    assert due.item_due(get(), TODAY, {}).due_date == date(2026, 12, 24)

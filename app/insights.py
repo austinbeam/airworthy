@@ -54,6 +54,8 @@ class View:
 
 
 def interval_text(it: dict) -> str:
+    if it.get("schedule") == "nav":
+        return "every 28 days, on the published cycle dates"
     parts = []
     if it.get("interval_hours"):
         parts.append(f"{it['interval_hours']:g} hours")
@@ -89,7 +91,8 @@ def view(it: dict, d: due.Due, monthly: float | None, today: date) -> View:
             text = f"{h:.0f} hours left" + (f", about {month(lands, today)}" if lands else "")
     elif d.due_date is not None:
         n = d.days_left
-        text = (f"Lapsed {day(d.due_date, today)}" if n < 0 else "Due today" if n == 0 else
+        text = (f"Lapsed {day(d.due_date, today)}" if n < 0 else "Due today" if n == 0 and it.get("schedule") != "nav" else
+                "Expired today" if n == 0 else
                 f"{n} day{'' if n == 1 else 's'} left" if n < 60 else f"Due {day(d.due_date, today)}")
     else:
         text = f"Due at {d.due_hours:.1f}, no {it.get('meter', 'tach')} reading yet"
@@ -100,9 +103,12 @@ def view(it: dict, d: due.Due, monthly: float | None, today: date) -> View:
     elif use_hours:
         left = d.hours_left / 500
     elif d.days_left is not None:
-        span = it.get("interval_days") or (it.get("interval_months") or 12) * DAYS_PER_MONTH
+        span = it.get("interval_days") or (due.NAV_CYCLE_DAYS if it.get("schedule") == "nav" else None) or (it.get("interval_months") or 12) * DAYS_PER_MONTH
         left = d.days_left / span
     why = ", ".join(x for x in (it.get("reference"), interval_text(it)) if x)
+    if it.get("schedule") == "nav" and d.due_date:
+        loaded = due.nav_cycle(d.due_date - timedelta(days=1))
+        why = f"Cycle {loaded.number}, {'expired' if d.days_left <= 0 else 'good until'} {day(loaded.expires, today)}"
     if not why:
         why = "Fixed limit" if it.get("required") else "Recommended limit, not a rule"
     return View(it, d, text, why[0].upper() + why[1:], lands, max(0.0, min(1.0, left)))

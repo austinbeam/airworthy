@@ -37,7 +37,7 @@ KNOWN = [
     ("spark plug", dict(name="Spark plugs", interval_hours=400)),
     ("magneto 500hr - left", dict(name="Magneto 500 hr, left", interval_hours=500)),
     ("magneto 500hr - right", dict(name="Magneto 500 hr, right", interval_hours=500)),
-    ("database", dict(name="Nav database update", interval_days=28, warn_days=7)),
+    ("database", dict(name="Nav database update", schedule="nav", warn_days=7)),
     ("78-23-01", dict(name="AD 78-23-01 fuel drain door", category="ad", required="vfr", reference="AD 78-23-01", interval_hours=100)),
     ("2015-19-07", dict(name="AD 2015-19-07 fuel injector lines", category="ad", required="vfr", reference="AD 2015-19-07", interval_hours=110)),
     ("2013-02-13", dict(name="AD 2013-02-13 stabilator", category="ad", required="vfr", reference="AD 2013-02-13", interval_months=84, end_of_month=1, interval_hours=2000)),
@@ -172,7 +172,7 @@ def import_items(conn, aid, rows, tail):
             spec["last_done_hours"] = round(next_meter - spec["interval_hours"], 2)
         elif next_meter is not None:
             spec["due_hours_fixed"] = next_meter
-        if due_date and not (last_date and (spec.get("interval_months") or spec.get("interval_days"))):
+        if due_date and not spec.get("schedule") and not (last_date and (spec.get("interval_months") or spec.get("interval_days"))):
             spec["due_date_fixed"] = due_date.isoformat()
         # Replace a default item of the same name, or update an earlier import.
         existing = conn.execute("SELECT id FROM items WHERE aircraft_id = ? AND name = ?", (aid, spec["name"])).fetchone()

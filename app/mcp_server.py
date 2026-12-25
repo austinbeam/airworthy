@@ -95,7 +95,9 @@ def sign_off_item(item: str, done_date: str, done_hours: float | None = None, by
                   tail: str | None = None) -> dict:
     """Record that a maintenance item was done. item is its name (or part of it) or id.
     done_hours is the tach (or Hobbs for hobbs items) at the time. Items with an interval roll forward;
-    items without one (tires, ELT battery, TBO) take next_due_date / next_due_hours."""
+    items without one (tires, ELT battery, TBO) take next_due_date / next_due_hours. A nav database item
+    expires with the published cycle in effect on done_date; if the next cycle was loaded early, pass
+    the day that one expires as next_due_date."""
     ac = _ac(tail)
     it = _item(ac, item)
     date.fromisoformat(done_date)
@@ -109,10 +111,13 @@ def save_item(name: str, interval_months: int | None = None, interval_days: int 
               interval_hours: float | None = None, meter: str = "tach", category: str = "inspection",
               reference: str | None = None, required: str | None = None, end_of_month: bool = False, last_done_date: str | None = None,
               last_done_hours: float | None = None, due_date_fixed: str | None = None,
-              due_hours_fixed: float | None = None, notes: str | None = None, tail: str | None = None) -> dict:
+              due_hours_fixed: float | None = None, schedule: str | None = None, notes: str | None = None, tail: str | None = None) -> dict:
     """Add a maintenance item (AD, component, inspection), or update the one with this exact name.
     Only the fields you pass are changed on an existing item. required is "vfr" if a rule requires the item
-    for any flight, "ifr" if only for IFR; leave it out for recommended limits."""
+    for any flight, "ifr" if only for IFR; leave it out for recommended limits.
+    schedule="nav" makes a GPS nav database item follow the published 28-day cycle dates instead of an interval."""
+    if schedule not in (None, "nav"):
+        raise ValueError("schedule must be nav")
     if required not in (None, "vfr", "ifr"):
         raise ValueError("required must be vfr or ifr")
     ac = _ac(tail)
@@ -121,7 +126,7 @@ def save_item(name: str, interval_months: int | None = None, interval_days: int 
                          (ac["id"], name)).fetchone()
     fields = dict(name=name, interval_months=interval_months, interval_days=interval_days,
                   interval_hours=interval_hours, meter=meter, category=category, reference=reference,
-                  required=required,
+                  required=required, schedule=schedule,
                   end_of_month=1 if end_of_month else 0, last_done_date=last_done_date,
                   last_done_hours=last_done_hours, due_date_fixed=due_date_fixed,
                   due_hours_fixed=due_hours_fixed, notes=notes)

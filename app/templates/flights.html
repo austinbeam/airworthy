@@ -1,18 +1,12 @@
-{% extends "base.html" %}
-{% block content %}
-<h1>Flights</h1>
-<p class="muted">Flights normally come from ForeFlight. Add one here only if it isn't in your logbook.</p>
-<details class="card"><summary>Add a flight</summary>
-<form method="post" class="grid">
-  <label>Date <input type="date" name="date" required></label>
-  <label>From <input name="route_from"></label><label>To <input name="route_to"></label>
-  <label>Total time <input name="total_time" inputmode="decimal"></label>
-  <label>Hobbs start <input name="hobbs_start" inputmode="decimal"></label><label>Hobbs end <input name="hobbs_end" inputmode="decimal"></label>
-  <label>Tach start <input name="tach_start" inputmode="decimal"></label><label>Tach end <input name="tach_end" inputmode="decimal"></label>
-  <label>Oil added (qt) <input name="oil_added_qt" inputmode="decimal"></label><label>Fuel added (gal) <input name="fuel_added_gal" inputmode="decimal"></label>
-  <label class="wide">Remarks <input name="remarks"></label>
-  <button>Save flight</button>
-</form></details>
-{% set editable = true %}
-{% include "flight_rows.html" with context %}
-{% endblock %}
+{% extends "base.html" %}{% block content %}<div class="w page"><section><h1>Flights</h1><p class="mut" style="margin-top:8px">They come from ForeFlight. <a href="/a/{{ ac.tail }}/import">Import a logbook file</a></p>
+{% for g in months %}<div class="hd" style="margin-top:28px"><h2>{{ g.label }}</h2><span class="mut">{{ '%.1f'|format(g.hours) }} h</span></div>
+{% for f in g.flights %}<div class="row"><div><h3{% if not f.stops %} class="mut" style="font-weight:400"{% endif %}>{{ f.stops|join(' → ') if f.stops else 'Route not recorded' }}</h3>
+<p>{{ f.day }}{% if f.tach_end is not none %}, tach {{ '%.1f'|format(f.tach_end) }}{% endif %}{% if f.oil_added_qt %}, {{ '%g'|format(f.oil_added_qt) }} qt oil added{% endif %}</p>{% if f.remarks %}<p>{{ f.remarks|truncate(120) }}</p>{% endif %}</div>
+<div class="acts"><b>{{ '%.1f'|format(f.total_time) if f.total_time is not none else '' }}</b>{% if f.source == 'manual' %}<form method="post" action="/a/{{ ac.tail }}/flights/{{ f.id }}/delete" style="margin:0"><button class="btn">Delete</button></form>{% endif %}</div></div>{% endfor %}
+{% else %}<p class="note">No flights yet. Import your ForeFlight logbook to fill this in.</p>{% endfor %}
+{% if more %}<p style="margin-top:22px"><a class="btn" href="?all=1">Show all {{ total }} flights</a></p>{% endif %}
+<details style="margin-top:22px"><summary>Add a flight by hand</summary><p class="s mut">Only for flights that won't be in ForeFlight, such as a mechanic's test flight.</p>
+<form method="post"><div class="pair"><label>Date<input type="date" name="date" value="{{ today }}" required></label><label>Total time<input name="total_time" inputmode="decimal" pattern="[0-9.]*"></label>
+<label>From<input name="route_from"></label><label>To<input name="route_to"></label>
+{% for k, l in [('tach_start','Tach out'),('tach_end','Tach in'),('hobbs_start','Hobbs out'),('hobbs_end','Hobbs in'),('oil_added_qt','Oil added (qt)'),('fuel_added_gal','Fuel added (gal)')] %}<label>{{ l }}<input name="{{ k }}" inputmode="decimal" pattern="[0-9.]*"></label>{% endfor %}</div>
+<label>Remarks<input name="remarks"></label><button class="btn pri">Save flight</button></form></details></section></div>{% endblock %}

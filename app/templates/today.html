@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% import "macros.html" as m %}
+{% block content %}
+{% macro check(label, c) %}<button type="button" {% if c.vor %}data-sheet="vor"{% elif c.item_id %}{{ m.sign_attrs(s.views|selectattr('item.id','equalto',c.item_id)|first) }}{% else %}data-href="/a/{{ ac.tail }}/items"{% endif %}><b>{{ m.mark(c.status) }}{{ label }}</b><span>{{ c.text }}</span></button>{% endmacro %}
+<div class="hero"><div class="w"><div class="top"><a href="/aircraft"><b>{{ ac.tail }}</b></a>{% if s.hours.hobbs is not none %}<span class="s">Hobbs {{ '{:,.1f}'.format(s.hours.hobbs) }}</span>{% endif %}</div>
+<h1>{{ headline }}</h1><div class="go">{{ check('VFR', s.vfr) }}{{ check('IFR', s.ifr) }}</div>
+<p class="s">From your records. The airworthiness call is yours.</p>{% if not tape %}<p class="s" style="padding:14px 0 22px">Import a flight with tach times to see what's coming up by hours.</p>{% endif %}</div>
+{% if tape %}<div class="tape" tabindex="0" role="group" aria-label="Tach tape with upcoming maintenance"><div style="width:{{ tape.width }}px">
+{% for t in tape.ticks %}<i class="tk" style="left:{{ t.x }}px;height:{{ 26 if t.label else 12 }}px"></i>{% if t.label %}<span class="tl" style="left:{{ t.x }}px">{{ t.label }}</span>{% endif %}{% endfor %}
+{% for k in tape.marks %}<button type="button" class="mk" {{ m.sign_attrs(s.views|selectattr('item.id','equalto',k.id)|first) }} style="left:{{ k.x }}px;height:{{ 98 if k.high else 48 }}px"><b>{{ k.name }}</b><span>{{ k.text }}</span></button>{% endfor %}
+<div class="now" style="left:{{ tape.now_x - 2 }}px"><i>{{ '{:,.1f}'.format(tape.now) }}</i></div></div></div>{% endif %}</div>
+{% set now_items = s.views|rejectattr('status','equalto','ok')|list %}{% set vor_now = s.vor.status != 'ok' %}
+<div class="w two"><section><h2>{{ 'Needs you now' if now_items or vor_now or s.squawks else 'All caught up' }}</h2>
+{% for q in s.squawks %}{{ m.squawk_row(q) }}{% endfor %}{% if vor_now %}{{ m.vor_row(s.vor, ac.tail, show) }}{% endif %}
+{% for v in now_items %}{{ m.item_row(v, ac.tail) }}{% endfor %}
+{% if not (now_items or vor_now or s.squawks) %}<p class="mut" style="margin-top:8px">Nothing is due soon.</p>{% endif %}</section>
+<section>{% if visit %}<h2>Plan the next shop visit</h2><p style="margin-top:8px">{% for v in visit[0] %}{{ v.item.name }}{{ '' if loop.last else ' and ' if loop.revindex == 2 else ', ' }}{% endfor %} come due within a month of each other, around {{ month(visit[1]) }}. Do them in one visit.</p>{% if s.pace %}<p class="s mut" style="margin-top:8px">Based on {{ s.pace }} tach hours a month over the past year.</p>{% endif %}{% endif %}
+{% set p = s.oil.periods %}{% if p %}<h2{% if visit %} style="margin-top:32px"{% endif %}>{{ {'up':'Oil use is creeping up','down':'Oil use is easing','steady':'Oil use is steady'}.get(s.oil.trend, 'Oil use') }}</h2>
+<p class="big" style="margin-top:8px">{{ p[-1].hrs_per_qt }} hours</p><p>per quart since {{ p[-1].since }}{% if p|length > 1 %}, compared with {{ p[-2].hrs_per_qt }} before it{% endif %}.</p><p style="margin-top:12px"><a class="btn" href="/a/{{ ac.tail }}/oil">See the trend</a></p>{% endif %}</section></div>
+{% endblock %}

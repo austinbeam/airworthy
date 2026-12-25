@@ -31,8 +31,9 @@ def build_digest(conn, today: date | None = None) -> tuple[str, list[str], str]:
             lines.append(f"{ac['tail']}: VOR check for IFR {s['vor'].status.replace('_', ' ')} "
                          f"({'; '.join(s['vor'].reasons)})")
         if s["oil"]["rising"]:
-            lines.append(f"{ac['tail']}: oil use rising, {s['oil']['recent']} qt/hr recently vs "
-                         f"{s['oil']['overall']} qt/hr overall")
+            now, prev = s["oil"]["periods"][-1], s["oil"]["periods"][-2]
+            lines.append(f"{ac['tail']}: oil use rising ({now['hrs_per_qt']} hours per quart since {now['since']}, "
+                         f"was {prev['hrs_per_qt']})")
         for sq in s["squawks"]:
             if sq["grounding"]:
                 lines.append(f"{ac['tail']}: grounding squawk open: {sq['title']}")

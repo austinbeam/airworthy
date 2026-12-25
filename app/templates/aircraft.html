@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% import "macros.html" as m %}{% block content %}<div class="w page"><section>
+{% if summaries %}<h1>Aircraft</h1>{% for a, s in summaries %}<div class="row"><div><h3><a href="/a/{{ a.tail }}">{{ a.tail }}</a></h3><p>{{ a.make_model or '' }}</p>{% for l, c in [('VFR', s.vfr), ('IFR', s.ifr)] %}<p class="{{ m.kind[c.status] }}"><b>{{ l }}:</b> {{ c.text }}</p>{% endfor %}</div><a class="btn" href="/a/{{ a.tail }}">Open</a></div>{% endfor %}
+<details><summary>Add another aircraft</summary>{% else %}<h1>Add your aircraft</h1><p style="margin-top:12px">It starts with the usual inspections. You can fill in dates after this.</p>{% endif %}
+<form method="post" action="/aircraft"><label>Tail number<input name="tail" placeholder="N12345" required autocapitalize="characters"></label>
+<div class="pair"><label>Make and model<input name="make_model"></label><label>Engine<input name="engine"></label></div><label>Home base<input name="home_base" placeholder="Airport code"></label>
+<div class="pair"><label>Hobbs now<input name="hobbs" inputmode="decimal" pattern="[0-9.]*"></label><label>Tach now<input name="tach" inputmode="decimal" pattern="[0-9.]*"></label></div>
+<button class="btn pri">Add aircraft</button></form>{% if summaries %}</details>{% endif %}</section></div>{% endblock %}

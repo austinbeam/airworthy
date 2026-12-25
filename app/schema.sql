@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS items (
     name              TEXT NOT NULL,
     category          TEXT NOT NULL DEFAULT 'inspection', -- inspection | ad | component | admin
     reference         TEXT,                               -- e.g. "14 CFR 91.409", AD number
+    required          TEXT,                               -- vfr | ifr when a rule requires it, else NULL
     interval_months   INTEGER,
     interval_days     INTEGER,
     interval_hours    REAL,
@@ -111,4 +112,13 @@ CREATE TABLE IF NOT EXISTS oil_adds (
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT
+);
+
+-- What each recent change replaced, so it can be undone. ops is JSON:
+-- [{"table": ..., "id": ..., "row": null | {the row before the change}}]
+CREATE TABLE IF NOT EXISTS undo (
+    id          INTEGER PRIMARY KEY,
+    label       TEXT NOT NULL,
+    ops         TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );

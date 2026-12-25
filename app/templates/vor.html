@@ -1,20 +1,4 @@
-{% extends "base.html" %}
-{% from "macros.html" import badge %}
-{% block content %}
-<h1>VOR checks {{ badge(s.vor.status) }}</h1>
-<p>{% if s.vor.due_date %}Good for IFR through <strong>{{ s.vor.due_date }}</strong>.{% else %}No check on record.{% endif %} 14 CFR 91.171 needs a check within the preceding 30 days.</p>
-<form method="post" class="card grid">
-  <label>Date <input type="date" name="date" value="{{ today }}" required></label>
-  <label>Place <input name="place" placeholder="KMAF VOT"></label>
-  <label>Method <select name="method">{% for m in methods %}<option>{{ m }}</option>{% endfor %}</select></label>
-  <label>Bearing error, nav 1 (°) <input name="bearing_error" inputmode="decimal"></label>
-  <label>Bearing error, nav 2 (°) <input name="bearing_error_2" inputmode="decimal"></label>
-  <label>Signed by <input name="signed_by" required></label>
-  <label class="wide">Notes <input name="notes"></label>
-  <button>Log VOR check</button>
-</form>
-<p class="muted">Limits: VOT and ground checkpoint ±4°, airborne ±6°, dual VOR 4° between receivers.</p>
-<table><tr><th>Date</th><th>Place</th><th>Method</th><th>Error</th><th>Signed</th><th></th></tr>
-{% for c, ok in rows %}<tr><td>{{ c.date }}</td><td>{{ c.place or '' }}</td><td>{{ c.method }}</td><td>{{ c.bearing_error if c.bearing_error is not none else '' }}{% if c.bearing_error_2 is not none %} / {{ c.bearing_error_2 }}{% endif %}</td><td>{{ c.signed_by }}</td><td>{% if ok is false %}<span class="badge overdue">Out of limits</span>{% endif %}</td></tr>{% endfor %}
-</table>
-{% endblock %}
+{% extends "base.html" %}{% import "macros.html" as m %}{% block content %}<div class="w page"><section><h1>VOR checks</h1>{{ m.vor_row(s.vor, ac.tail, show) }}
+<p class="s mut" style="margin-top:12px">14 CFR 91.171. Limits are 4° on a VOT or ground checkpoint, 6° airborne, and 4° between two receivers.</p>
+<h2 style="margin-top:28px">Log</h2>{% for c, good in rows %}<div class="row"><div><h3>{{ show(c.date) }}{% if c.place %}, {{ c.place }}{% endif %}</h3>
+<p>{{ vor_labels.get(c.method, 'Method not recorded') }}{% if c.bearing_error is not none %}, error {{ '%g'|format(c.bearing_error) }}°{% if c.bearing_error_2 is not none %} and {{ '%g'|format(c.bearing_error_2) }}°{% endif %}{% endif %}, signed {{ c.signed_by }}</p>{% if c.notes %}<p>{{ c.notes }}</p>{% endif %}</div>{% if good is false %}<b class="overdue">Out of limits</b>{% endif %}</div>{% else %}<p class="mut">No checks logged yet.</p>{% endfor %}</section></div>{% endblock %}

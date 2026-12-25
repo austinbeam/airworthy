@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% import "macros.html" as m %}
+{% block content %}
+{% macro group(title, rows) %}{% if rows %}<section style="padding-block:18px" data-group><h2>{{ title }}</h2>{% for v in rows %}<div data-item="{{ 'required ' if v.item.required }}{{ 'ad' if v.item.category == 'ad' }}">{{ m.item_row(v, ac.tail, true) }}</div>{% endfor %}</section>{% endif %}{% endmacro %}
+<div class="w"><section style="padding-bottom:0"><div class="hd"><h1>Upkeep</h1><a class="btn" href="/a/{{ ac.tail }}/items/new">Add item</a></div>
+<div class="chips" role="group" aria-label="Filter">{% for key, label in [('', 'All'), ('required', 'Required'), ('ad', 'ADs')] %}<button type="button" data-filter="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}</div></section>
+{% if s.squawks %}<section style="padding-bottom:8px"><h2>Open squawks</h2>{% for q in s.squawks %}{{ m.squawk_row(q) }}{% endfor %}</section>{% endif %}
+{% set ns = namespace(now=[], year=[], later=[]) %}{% for v in s.views %}{% if v.status != 'ok' %}{% set ns.now = ns.now + [v] %}{% elif v.lands and (v.lands - today).days <= 366 %}{% set ns.year = ns.year + [v] %}{% else %}{% set ns.later = ns.later + [v] %}{% endif %}{% endfor %}
+<div class="two"><div>{{ group('Needs you now', ns.now) }}{{ group('Within a year', ns.year) }}</div><div>{{ group('Later', ns.later) }}
+<section style="padding-block:18px"><h2>VOR</h2>{{ m.vor_row(s.vor, ac.tail, show) }}</section></div></div>
+<section style="padding-top:0"><details><summary>Sign-off history</summary>{% for h in history %}<div class="row"><div><h3>{{ h.name }}</h3><p>{{ show(h.done_date) }}{% if h.done_hours is not none %}, at {{ '%.1f'|format(h.done_hours) }}{% endif %}{% if h.by_whom %}, {{ h.by_whom }}{% endif %}</p>{% if h.notes %}<p>{{ h.notes }}</p>{% endif %}</div></div>{% else %}<p class="mut">Nothing signed off here yet.</p>{% endfor %}</details>
+{% if hidden %}<details><summary>Hidden items</summary>{% for it in hidden %}<div class="row"><h3><a href="/a/{{ ac.tail }}/items/{{ it.id }}">{{ it.name }}</a></h3></div>{% endfor %}</details>{% endif %}
+<p style="margin-top:18px"><a href="/a/{{ ac.tail }}/squawks">Closed squawks</a></p></section></div>{% endblock %}

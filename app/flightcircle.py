@@ -28,20 +28,20 @@ from . import db
 # Known intervals for Flight Circle reminder names, so sign-offs roll forward
 # here. Matching is by case-insensitive substring of the reminder name.
 KNOWN = [
-    ("annual", dict(name="Annual inspection", reference="14 CFR 91.409(a)", interval_months=12, end_of_month=1, warn_days=45)),
-    ("registration", dict(name="Registration renewal", reference="14 CFR 47.40", interval_months=84, end_of_month=1, warn_days=120)),
-    ("pitot", dict(name="Pitot-static / altimeter (IFR)", reference="14 CFR 91.411", interval_months=24, end_of_month=1, warn_days=60)),
-    ("transponder", dict(name="Transponder check", reference="14 CFR 91.413", interval_months=24, end_of_month=1, warn_days=60)),
-    ("elt battery", dict(name="ELT battery", reference="14 CFR 91.207(c)")),
+    ("annual", dict(name="Annual inspection", reference="14 CFR 91.409(a)", required="vfr", interval_months=12, end_of_month=1, warn_days=45)),
+    ("registration", dict(name="Registration renewal", reference="14 CFR 47.40", required="vfr", interval_months=84, end_of_month=1, warn_days=120)),
+    ("pitot", dict(name="Pitot-static / altimeter (IFR)", reference="14 CFR 91.411", required="ifr", interval_months=24, end_of_month=1, warn_days=60)),
+    ("transponder", dict(name="Transponder check", reference="14 CFR 91.413", required="vfr", interval_months=24, end_of_month=1, warn_days=60)),
+    ("elt battery", dict(name="ELT battery", reference="14 CFR 91.207(c)", required="vfr")),
     ("oil change", dict(name="Oil change", interval_hours=50, interval_months=4, warn_hours=5, warn_days=14)),
     ("spark plug", dict(name="Spark plugs", interval_hours=400)),
     ("magneto 500hr - left", dict(name="Magneto 500 hr, left", interval_hours=500)),
     ("magneto 500hr - right", dict(name="Magneto 500 hr, right", interval_hours=500)),
     ("database", dict(name="Nav database update", interval_days=28, warn_days=7)),
-    ("78-23-01", dict(name="AD 78-23-01 fuel drain door", category="ad", reference="AD 78-23-01", interval_hours=100)),
-    ("2015-19-07", dict(name="AD 2015-19-07 fuel injector lines", category="ad", reference="AD 2015-19-07", interval_hours=110)),
-    ("2013-02-13", dict(name="AD 2013-02-13 stabilator", category="ad", reference="AD 2013-02-13", interval_months=84, end_of_month=1, interval_hours=2000)),
-    ("2020-24-05", dict(name="AD 2020-24-05 wing spar corrosion", category="ad", reference="AD 2020-24-05", interval_months=84, end_of_month=1)),
+    ("78-23-01", dict(name="AD 78-23-01 fuel drain door", category="ad", required="vfr", reference="AD 78-23-01", interval_hours=100)),
+    ("2015-19-07", dict(name="AD 2015-19-07 fuel injector lines", category="ad", required="vfr", reference="AD 2015-19-07", interval_hours=110)),
+    ("2013-02-13", dict(name="AD 2013-02-13 stabilator", category="ad", required="vfr", reference="AD 2013-02-13", interval_months=84, end_of_month=1, interval_hours=2000)),
+    ("2020-24-05", dict(name="AD 2020-24-05 wing spar corrosion", category="ad", required="vfr", reference="AD 2020-24-05", interval_months=84, end_of_month=1)),
     ("engine tbo", dict(name="Engine TBO", category="component")),
     ("mains tire", dict(name="Main tires", category="component")),
     ("nose tire", dict(name="Nose tire", category="component")),
@@ -138,8 +138,9 @@ def import_oil(conn, aid, rows, tail, oil_changes):
         tach = _num(r["Last Tach"])
         if not q or d is None:
             continue
-        # Oil put in as part of an oil change isn't makeup oil.
-        if tach is not None and any(t is not None and 0 <= t - tach <= 1.0 for _, t in oil_changes):
+        # Oil put in as part of an oil change, within a few days of it, isn't makeup oil.
+        if tach is not None and any(t is not None and 0 <= t - tach <= 1.0
+                                    and abs((date.fromisoformat(cd) - d).days) <= 3 for cd, t in oil_changes):
             continue
         conn.execute("INSERT INTO oil_adds (aircraft_id, date, hours, quarts, oil_change, notes) VALUES (?,?,?,?,0,?)",
                      (aid, d.isoformat(), tach, q, f"Flight Circle ({r.get('User', '').strip()})"))
@@ -175,6 +176,11 @@ def import_items(conn, aid, rows, tail):
             spec["due_date_fixed"] = due_date.isoformat()
         # Replace a default item of the same name, or update an earlier import.
         existing = conn.execute("SELECT id FROM items WHERE aircraft_id = ? AND name = ?", (aid, spec["name"])).fetchone()
+        if spec["category"] == "ad":
+            spec.setdefault("required", "vfr")
+        # Once it's been signed off here, this record is newer than Flight Circle's.
+        if existing and conn.execute("SELECT 1 FROM item_log WHERE item_id = ?", (existing["id"],)).fetchone():
+            continue
         db.save_item(conn, {"aircraft_id": aid, "id": existing["id"] if existing else None, **spec})
         seen.append(spec["name"])
     return seen

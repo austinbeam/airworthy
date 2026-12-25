@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from datetime import date
 from pathlib import Path
 
-from . import due
+from . import due, insights
 
 SCHEMA = (Path(__file__).parent / "schema.sql").read_text()
 
@@ -27,25 +28,37 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL") if path != ":memory:" else None
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn):
+    """Bring a database made by an earlier version up to date."""
+    if "required" not in {r["name"] for r in conn.execute("PRAGMA table_info(items)")}:
+        conn.execute("ALTER TABLE items ADD COLUMN required TEXT")
+        conn.execute("UPDATE items SET required = 'vfr' WHERE category = 'ad' OR reference LIKE '14 CFR 91.409%' "
+                     "OR reference LIKE '14 CFR 91.207%' OR reference LIKE '14 CFR 91.413%' "
+                     "OR reference LIKE '14 CFR 47.40%'")
+        conn.execute("UPDATE items SET required = 'ifr' WHERE reference LIKE '14 CFR 91.411%'")
+        conn.commit()
 
 
 # Starting set of items for a US Part 91 single-engine piston. Every one can be
 # edited or deactivated; intervals are the regulatory or common defaults.
 DEFAULT_ITEMS = [
-    dict(name="Annual inspection", category="inspection", reference="14 CFR 91.409(a)",
+    dict(name="Annual inspection", category="inspection", reference="14 CFR 91.409(a)", required="vfr",
          interval_months=12, end_of_month=1, warn_days=45),
     dict(name="Oil change", category="inspection", reference="Engine maker recommendation",
          interval_hours=50, interval_months=4, warn_hours=5, warn_days=14),
-    dict(name="ELT inspection", category="inspection", reference="14 CFR 91.207(d)",
+    dict(name="ELT inspection", category="inspection", reference="14 CFR 91.207(d)", required="vfr",
          interval_months=12, end_of_month=1),
-    dict(name="ELT battery", category="component", reference="14 CFR 91.207(c)",
+    dict(name="ELT battery", category="component", reference="14 CFR 91.207(c)", required="vfr",
          notes="Set the fixed due date from the battery label."),
-    dict(name="Transponder check", category="inspection", reference="14 CFR 91.413",
+    dict(name="Transponder check", category="inspection", reference="14 CFR 91.413", required="vfr",
          interval_months=24, end_of_month=1, warn_days=60),
-    dict(name="Pitot-static / altimeter (IFR)", category="inspection", reference="14 CFR 91.411",
+    dict(name="Pitot-static / altimeter (IFR)", category="inspection", reference="14 CFR 91.411", required="ifr",
          interval_months=24, end_of_month=1, warn_days=60),
-    dict(name="Registration renewal", category="admin", reference="14 CFR 47.40",
+    dict(name="Registration renewal", category="admin", reference="14 CFR 47.40", required="vfr",
          interval_months=84, end_of_month=1, warn_days=120),
 ]
 
@@ -117,9 +130,16 @@ def upsert_flight(conn, aircraft_id: int, f: dict) -> str:
     return "updated"
 
 
+def flight_circle_through(conn, aircraft_id: int) -> str | None:
+    """Date of the last flight brought over from Flight Circle, which has every flight up to then."""
+    r = conn.execute("SELECT MAX(source_key) AS k FROM flights WHERE aircraft_id = ? AND source = 'flightcircle'",
+                     (aircraft_id,)).fetchone()
+    return r["k"][3:13] if r["k"] else None
+
+
 def import_flights(conn, flights: list[dict], create_missing: bool = False) -> dict:
     """Import parsed flights; skips flights for aircraft that aren't set up."""
-    counts = {"added": 0, "updated": 0, "unchanged": 0, "skipped": 0}
+    counts = {"added": 0, "updated": 0, "unchanged": 0, "skipped": 0, "covered": 0}
     skipped_tails = set()
     for f in flights:
         ac = aircraft_by_tail(conn, f["tail"]) if f.get("tail") else None
@@ -130,6 +150,11 @@ def import_flights(conn, flights: list[dict], create_missing: bool = False) -> d
                 counts["skipped"] += 1
                 skipped_tails.add(f.get("tail") or "?")
                 continue
+        # A Flight Circle trip already holds these legs; adding them again would double the hours.
+        through = flight_circle_through(conn, ac["id"])
+        if through and f["date"] <= through:
+            counts["covered"] += 1
+            continue
         counts[upsert_flight(conn, ac["id"], f)] += 1
     conn.commit()
     counts["skipped_tails"] = sorted(skipped_tails)
@@ -143,7 +168,7 @@ def flights(conn, aircraft_id: int, limit: int = 200):
 
 # --- items -----------------------------------------------------------------
 
-ITEM_FIELDS = ["name", "category", "reference", "interval_months", "interval_days", "interval_hours", "meter",
+ITEM_FIELDS = ["name", "category", "reference", "required", "interval_months", "interval_days", "interval_hours", "meter",
                "end_of_month", "warn_days", "warn_hours", "last_done_date", "last_done_hours",
                "due_date_fixed", "due_hours_fixed", "notes", "active"]
 
@@ -164,8 +189,8 @@ def save_item(conn, it: dict) -> int:
 
 def sign_off_item(conn, item_id: int, done_date: str, done_hours: float | None, by_whom=None, notes=None,
                   next_due_date: str | None = None, next_due_hours: float | None = None):
-    conn.execute("INSERT INTO item_log (item_id, done_date, done_hours, by_whom, notes) VALUES (?,?,?,?,?)",
-                 (item_id, done_date, done_hours, by_whom, notes))
+    log = conn.execute("INSERT INTO item_log (item_id, done_date, done_hours, by_whom, notes) VALUES (?,?,?,?,?)",
+                       (item_id, done_date, done_hours, by_whom, notes))
     # Interval items roll forward from this sign-off, so one-off due values
     # (for example carried over from Flight Circle) are cleared. Items with no
     # interval (ELT battery, tires, TBO) take the next due values given here.
@@ -176,6 +201,7 @@ def sign_off_item(conn, item_id: int, done_date: str, done_hours: float | None, 
         (done_date, done_hours, None if has_interval else next_due_date,
          None if has_interval else next_due_hours, item_id))
     conn.commit()
+    return log.lastrowid
 
 
 def items_with_due(conn, aircraft_id: int, today: date | None = None):
@@ -192,8 +218,11 @@ def items_with_due(conn, aircraft_id: int, today: date | None = None):
 # --- VOR, squawks, oil -----------------------------------------------------
 
 def last_vor(conn, aircraft_id: int):
-    return conn.execute("SELECT * FROM vor_checks WHERE aircraft_id = ? ORDER BY date DESC, id DESC LIMIT 1",
-                        (aircraft_id,)).fetchone()
+    """The latest check that passed. A failed check doesn't renew the 30 days."""
+    for r in conn.execute("SELECT * FROM vor_checks WHERE aircraft_id = ? ORDER BY date DESC, id DESC", (aircraft_id,)):
+        if due.vor_within_limits(r["method"], r["bearing_error"], r["bearing_error_2"]) is not False:
+            return r
+    return None
 
 
 def oil_events(conn, aircraft_id: int) -> list[dict]:
@@ -208,13 +237,32 @@ def oil_events(conn, aircraft_id: int) -> list[dict]:
     return ev
 
 
+def _tach_on(conn, aircraft_id: int, day: str) -> float | None:
+    r = conn.execute("SELECT tach_end FROM flights WHERE aircraft_id = ? AND date <= ? AND tach_end IS NOT NULL "
+                     "ORDER BY date DESC, tach_end DESC LIMIT 1", (aircraft_id, day)).fetchone()
+    return r["tach_end"] if r else None
+
+
+def oil_summary(conn, aircraft_id: int, today: date) -> dict:
+    events = oil_events(conn, aircraft_id)
+    annuals = conn.execute(
+        "SELECT last_done_date AS d FROM items WHERE aircraft_id = ? AND name LIKE 'Annual%' AND last_done_date IS NOT NULL "
+        "UNION SELECT l.done_date FROM item_log l JOIN items i ON i.id = l.item_id "
+        "WHERE i.aircraft_id = ? AND i.name LIKE 'Annual%'", (aircraft_id, aircraft_id)).fetchall()
+    breaks = [(r["d"], _tach_on(conn, aircraft_id, r["d"])) for r in annuals]
+    periods = insights.oil_periods(events, [b for b in breaks if b[1] is not None], today)
+    trend = insights.oil_trend(periods)
+    out = due.oil_trend(due.oil_intervals(events))
+    out.update(periods=periods, trend=trend, rising=trend == "up")
+    return out
+
+
 def status_summary(conn, aircraft_id: int, today: date | None = None) -> dict:
     """Everything the dashboard, API and notifier need about one aircraft."""
     today = today or date.today()
     items = items_with_due(conn, aircraft_id, today)
     v = last_vor(conn, aircraft_id)
     vor = due.vor_status(date.fromisoformat(v["date"]) if v else None, today)
-    intervals = due.oil_intervals(oil_events(conn, aircraft_id))
     open_sq = conn.execute("SELECT * FROM squawks WHERE aircraft_id = ? AND closed IS NULL ORDER BY opened DESC",
                            (aircraft_id,)).fetchall()
     worst = due.OK
@@ -222,13 +270,18 @@ def status_summary(conn, aircraft_id: int, today: date | None = None) -> dict:
         worst = due.worst(worst, d.status if d.status != due.UNKNOWN else due.OK)
     if any(s["grounding"] for s in open_sq):
         worst = due.OVERDUE
+    monthly = insights.pace([dict(f) for f in flights(conn, aircraft_id, 2000)], today)
+    views = insights.order([insights.view(it, d, monthly, today) for it, d in items])
     return {
+        "pace": monthly,
+        "views": views,
+        "vfr": insights.flight_check("vfr", views, vor, open_sq, today),
+        "ifr": insights.flight_check("ifr", views, vor, open_sq, today),
         "hours": current_hours(conn, aircraft_id),
         "due_items": items,
         "vor": vor,
         "last_vor": v,
-        "oil_intervals": intervals,
-        "oil": due.oil_trend(intervals),
+        "oil": oil_summary(conn, aircraft_id, today),
         "squawks": open_sq,
         "worst": worst,
     }
@@ -243,3 +296,48 @@ def set_setting(conn, key, value):
     conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                  (key, value))
     conn.commit()
+
+
+# --- undo ------------------------------------------------------------------
+
+UNDO_TABLES = ("items", "item_log", "vor_checks", "squawks", "oil_adds", "flights")
+UNDO_KEEP = 50
+
+
+def before(conn, table: str, row_id: int) -> dict:
+    """An undo step that puts this row back as it is now."""
+    r = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (row_id,)).fetchone()
+    return {"table": table, "id": row_id, "row": dict(r) if r else None}
+
+
+def added(table: str, row_id: int) -> dict:
+    """An undo step that removes a newly added row."""
+    return {"table": table, "id": row_id, "row": None}
+
+
+def record_undo(conn, label: str, ops: list[dict]) -> int:
+    cur = conn.execute("INSERT INTO undo (label, ops) VALUES (?, ?)", (label, json.dumps(ops)))
+    conn.execute("DELETE FROM undo WHERE id <= ?", (cur.lastrowid - UNDO_KEEP,))
+    conn.commit()
+    return cur.lastrowid
+
+
+def undo(conn, undo_id: int) -> bool:
+    """Reverse one change. Only the newest change can be undone, so a later one is never clobbered."""
+    r = conn.execute("SELECT * FROM undo ORDER BY id DESC LIMIT 1").fetchone()
+    if r is None or r["id"] != undo_id:
+        return False
+    for op in reversed(json.loads(r["ops"])):
+        table, row = op["table"], op["row"]
+        if table not in UNDO_TABLES:
+            raise ValueError(f"can't undo {table}")
+        if row is None:
+            conn.execute(f"DELETE FROM {table} WHERE id = ?", (op["id"],))
+        elif conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (op["id"],)).fetchone():
+            sets = ", ".join(f"{k} = ?" for k in row)
+            conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?", [*row.values(), op["id"]])
+        else:
+            conn.execute(f"INSERT INTO {table} ({','.join(row)}) VALUES ({','.join('?' * len(row))})", [*row.values()])
+    conn.execute("DELETE FROM undo WHERE id = ?", (undo_id,))
+    conn.commit()
+    return True

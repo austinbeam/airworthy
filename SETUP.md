@@ -51,7 +51,7 @@ The standard Part 91 items are added for you: annual, oil change, ELT inspection
 
 ## 3. Fill in your maintenance items
 
-Open **Maintenance**. For each item, tap its name and fill in **Last done date** and, for hour-based items, **Last done hours**. Then:
+Open **Upkeep**. For each item, tap its name and fill in **Last done date** and, for hour-based items, **Last done hours**. Then:
 
 - Fix any interval that doesn't match your airplane (oil change hours, for example).
 - Add your **recurring ADs**, the **prop**, **magnetos**, **TBO**, **tires**, the **nav database**, and anything else your mechanic tracks. Use "Every N months/days/hours" for recurring items, or "fixed due date/hours" for one-offs.
@@ -69,7 +69,7 @@ That brings over flights, oil, reminders, squawks and the current meters.
 
 1. In ForeFlight, add a custom logbook field: type **Numeric**, named **Oil added (qt)**.
 2. Fill in **Hobbs start/end** and **Tach start/end** on every entry for this airplane.
-3. Now and then, export your logbook from ForeFlight on the web as CSV and upload it on airworthy's **Import** page. Re-uploading the same file is safe.
+3. Now and then, export your logbook from ForeFlight on the web as CSV and upload it from **Flights > Import a logbook file**. Re-uploading the same file is safe.
 
 Flights in other aircraft in your logbook (rentals, clubs) are skipped automatically.
 
@@ -88,3 +88,5 @@ Everything is in `data/tracker.db`. Copy that one file somewhere safe regularly.
 ```sh
 docker compose pull && docker compose up -d
 ```
+
+Your data carries over. Pages show the new version on the next load.

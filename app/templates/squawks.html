@@ -1,17 +1,3 @@
-{% extends "base.html" %}
-{% block content %}
-<h1>Squawks</h1>
-<form method="post" class="card grid">
-  <label>Opened <input type="date" name="opened" value="{{ today }}" required></label>
-  <label class="wide">What's wrong <input name="title" required></label>
-  <label class="wide">Detail <input name="detail"></label>
-  <label><input type="checkbox" name="grounding" value="1"> Grounds the airplane</label>
-  <button>Add squawk</button>
-</form>
-<table>{% for q in rows %}<tr class="{{ 'muted' if q.closed }}">
-  <td>{{ q.opened }}</td><td>{% if q.grounding and not q.closed %}<span class="badge overdue">Grounding</span> {% endif %}{{ q.title }}<br><small>{{ q.detail or '' }}</small></td>
-  <td>{% if q.closed %}Closed {{ q.closed }}: {{ q.resolution or '' }}{% else %}
-  <details><summary>Close</summary><form method="post" action="/a/{{ ac.tail }}/squawks/{{ q.id }}/close" class="grid">
-  <label>Date <input type="date" name="closed" value="{{ today }}"></label><label class="wide">Resolution <input name="resolution"></label><button>Close</button></form></details>{% endif %}</td>
-</tr>{% endfor %}</table>
-{% endblock %}
+{% extends "base.html" %}{% import "macros.html" as m %}{% block content %}<div class="w page"><section><div class="hd"><h1>Squawks</h1><button type="button" class="btn" data-sheet="squawk">New squawk</button></div>
+{% for q in s.squawks %}{{ m.squawk_row(q) }}{% else %}<p class="mut">None open.</p>{% endfor %}
+<h2 style="margin-top:28px">Closed</h2>{% for q in rows %}<div class="row"><div><h3>{{ q.title }}</h3><p>{{ show(q.opened) }} to {{ show(q.closed) }}</p>{% if q.detail %}<p>{{ q.detail }}</p>{% endif %}{% if q.resolution %}<p>Fixed: {{ q.resolution }}</p>{% endif %}</div></div>{% else %}<p class="mut">None closed yet.</p>{% endfor %}</section></div>{% endblock %}

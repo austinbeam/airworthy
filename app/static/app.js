@@ -1,0 +1,77 @@
+// Opens the logging sheets, checks VOR limits while typing, and filters Upkeep.
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+
+  function openSheet(btn) {
+    const d = btn.dataset, dlg = $('#sheet-' + d.sheet);
+    if (!dlg) return;
+    const form = $('form', dlg);
+    if (form) form.reset();
+    if (form && form.dataset.action) form.action = form.dataset.action.replace('{id}', d.id);
+    if (d.sheet === 'sign') {
+      $('h2', dlg).textContent = d.name;
+      $('[data-sub]', dlg).textContent = d.why;
+      const hours = $('[name=done_hours]', dlg);
+      $('[data-meter-label]', dlg).textContent = d.meter === 'hobbs' ? 'Hobbs' : 'Tach';
+      hours.value = d.meter === 'hobbs' ? hours.dataset.hobbs : hours.dataset.tach;
+      dlg.querySelectorAll('label[data-next]').forEach(l => {
+        l.hidden = l.dataset.next !== d.next;
+        $('input', l).required = !l.hidden;
+      });
+    } else if (d.sheet === 'close') {
+      $('[data-sub]', dlg).textContent = d.name;
+    } else if (d.sheet === 'vor') {
+      checkVor(form);
+    }
+    document.querySelectorAll('dialog[open]').forEach(o => o.close());
+    dlg.showModal();
+  }
+
+  function checkVor(form) {
+    const pick = $('[name=method]:checked', form), limit = +pick.dataset.limit, dual = pick.value === 'dual VOR';
+    const one = $('[name=bearing_error]', form), two = $('[name=bearing_error_2]', form), text = $('[data-limit-text]', form);
+    const a = parseFloat(one.value), b = parseFloat(two.value);
+    two.required = dual;
+    one.setCustomValidity('');
+    if (isNaN(a) || (dual && isNaN(b))) {
+      text.className = 's mut';
+      text.textContent = dual ? `Nav 1 and Nav 2 must agree within ${limit}°` : `Limit is ${limit}° either way`;
+      return;
+    }
+    const ok = dual ? Math.abs(a - b) <= limit : Math.abs(a) <= limit && (isNaN(b) || Math.abs(b) <= limit);
+    text.className = 's ' + (ok ? 'ok' : 'overdue');
+    text.textContent = ok ? 'Within limits' : `Out of limits (${limit}°). This check can't be logged as good.`;
+    if (!ok) one.setCustomValidity(`Out of limits (${limit}°)`);
+  }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) { if (e.target.matches('dialog')) e.target.close(); return; }
+    if (b.dataset.sheet) openSheet(b);
+    else if ('close' in b.dataset) b.closest('dialog').close();
+    else if (b.dataset.href) location.href = b.dataset.href;
+    else if ('filter' in b.dataset) {
+      const f = b.dataset.filter;
+      document.querySelectorAll('[data-filter]').forEach(x => x.setAttribute('aria-pressed', x === b));
+      document.querySelectorAll('[data-group]').forEach(g => {
+        let shown = 0;
+        g.querySelectorAll('[data-item]').forEach(i => { i.hidden = !!f && !i.dataset.item.split(' ').includes(f); shown += !i.hidden; });
+        g.hidden = !shown;
+      });
+    }
+  });
+  document.addEventListener('input', e => { const f = e.target.closest('[data-vor]'); if (f) checkVor(f); });
+
+  // One tap, one entry: the button rests while the page saves.
+  document.addEventListener('submit', e => { const b = $('button:not([type=button])', e.target); if (b) setTimeout(() => { b.disabled = true; }); });
+  addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+
+  const tape = $('.tape'), now = $('.now');
+  if (tape && now) tape.scrollLeft = now.offsetLeft - 165;
+
+  const toast = $('#toast');
+  if (toast) {
+    history.replaceState(null, '', location.pathname); // a reload shouldn't show it again
+    setTimeout(() => { if (!toast.contains(document.activeElement)) toast.hidden = true; }, 10000);
+  }
+})();

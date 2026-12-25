@@ -1,12 +1,7 @@
-{% extends "base.html" %}
-{% block content %}
-<h1>Import from ForeFlight</h1>
-<p>In ForeFlight on the web, go to Logbook, export as CSV, and upload the file here. Importing the same file twice is safe: flights already here are updated, not duplicated.</p>
-<form method="post" enctype="multipart/form-data" class="card">
-  <input type="file" name="file" accept=".csv,text/csv" required>
-  <button>Import</button>
-</form>
-{% if error %}<p class="badge overdue">{{ error }}</p>{% endif %}
-{% if result %}<p class="card">Added {{ result.added }}, updated {{ result.updated }}, unchanged {{ result.unchanged }}.
-{% if result.skipped %}Skipped {{ result.skipped }} flights in aircraft not set up here ({{ result.skipped_tails|join(', ') }}).{% endif %}</p>{% endif %}
-{% endblock %}
+{% extends "base.html" %}{% block content %}<div class="w page"><section><h1>Import from ForeFlight</h1>
+<p style="margin-top:12px">On the ForeFlight website, open Logbook, export it as CSV, and choose the file here. Importing the same file twice is safe.</p>
+<form method="post" enctype="multipart/form-data"><label>Logbook file<input type="file" name="file" accept=".csv,text/csv" required></label><button class="btn pri">Import</button></form>
+{% if error %}<p class="note overdue" role="alert">{{ error }}</p>{% endif %}
+{% if result %}<div class="note" role="status"><p><b>Added {{ result.added }}, updated {{ result.updated }}, unchanged {{ result.unchanged }}.</b></p>
+{% if result.covered %}<p>{{ result.covered }} were already covered by your Flight Circle records.</p>{% endif %}
+{% if result.skipped %}<p>Skipped {{ result.skipped }} in aircraft not set up here ({{ result.skipped_tails|join(', ') }}).</p>{% endif %}</div>{% endif %}</section></div>{% endblock %}

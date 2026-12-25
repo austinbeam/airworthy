@@ -1,4 +1,25 @@
-{% macro badge(status) -%}
-<span class="badge {{ status }}">{{ {'ok':'OK','due_soon':'Due soon','overdue':'Overdue','unknown':'Not set'}[status] }}</span>
+{% set kind = {'ok':'ok','due_soon':'soon','overdue':'overdue','unknown':'unknown'} %}
+{% macro mark(status) -%}
+{% if status in ('ok','due_soon') %}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#1b7040"/><path d="M7 12.5l3.5 3.5L17 9" fill="none" stroke="#fff" stroke-width="2.6"/></svg>
+{% elif status == 'overdue' %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 1h9L23 7.5v9L16.5 23h-9L1 16.5v-9z" fill="#b3261e"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff" stroke-width="2.6"/></svg>
+{% else %}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#b01e68"/><path d="M9 9.5a3 3 0 1 1 3 3.3v1.5M12 16.5v2" fill="none" stroke="#fff" stroke-width="2.4"/></svg>{% endif %}
 {%- endmacro %}
-{% macro hrs(v) -%}{{ '%.1f'|format(v) if v is not none else '—' }}{%- endmacro %}
+{% macro sign_attrs(v) -%}
+data-sheet="sign" data-id="{{ v.item.id }}" data-name="{{ v.item.name }}" data-why="{{ v.why }}" data-meter="{{ v.item.meter or 'tach' }}"
+{%- if not (v.item.interval_months or v.item.interval_days or v.item.interval_hours) %} data-next="{{ 'hours' if v.due.due_hours is not none else 'date' }}"{% endif %}
+{%- endmacro %}
+{% macro item_row(v, tail, bar=false) -%}
+<div class="row"><div><h3><a href="/a/{{ tail }}/items/{{ v.item.id }}">{{ v.item.name }}</a></h3>
+<p class="{{ kind[v.status] }}"><b>{{ v.text }}</b></p><p>{{ v.why }}</p></div>
+<button type="button" class="btn" {{ sign_attrs(v) }}>{{ 'Add date' if v.status == 'unknown' else 'Sign off' }}</button>
+{% if bar and v.status == 'ok' %}<div class="bar" style="color:var(--link)"><i style="width:{{ (v.left * 100)|round }}%"></i></div>{% endif %}</div>
+{%- endmacro %}
+{% macro squawk_row(q) -%}
+<div class="row"><div><h3>{{ q.title }}</h3><p class="{{ 'overdue' if q.grounding }}">{{ 'Grounds the airplane' if q.grounding else 'Fly with it noted' }}</p>{% if q.detail %}<p>{{ q.detail }}</p>{% endif %}</div>
+<button type="button" class="btn" data-sheet="close" data-id="{{ q.id }}" data-name="{{ q.title }}">Fixed</button></div>
+{%- endmacro %}
+{% macro vor_row(vor, tail, show) -%}
+<div class="row"><div><h3><a href="/a/{{ tail }}/vor">VOR check</a></h3>
+<p class="{{ 'unknown' if not vor.due_date else kind[vor.status] }}"><b>{% if not vor.due_date %}None logged{% elif vor.days_left < 0 %}Lapsed {{ show(vor.due_date) }}{% elif vor.days_left == 0 %}Good through today{% else %}Good through {{ show(vor.due_date) }}{% endif %}</b></p>
+<p>Needed within 30 days to use VORs under IFR</p></div><button type="button" class="btn" data-sheet="vor">Log check</button></div>
+{%- endmacro %}

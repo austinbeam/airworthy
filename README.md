@@ -4,12 +4,15 @@ A self-hosted tracker for a privately owned airplane: what's due, what's broken,
 
 **ForeFlight is the only place you enter flights.** airworthy picks up your logbook entries, including Hobbs, tach and oil added, and keeps everything else in step.
 
+The first screen answers "can I go?": whether anything on record blocks a VFR or an IFR flight, what needs you now, and what's coming up along the tach. Tap **+** to sign off maintenance, log a VOR check, add oil, or write a squawk. Every entry can be undone. It's a record keeper; the airworthiness decision stays with the pilot.
+
 ## What it tracks
 
 - **Maintenance items**, due on calendar months, days, hours (tach or Hobbs), or a fixed date or hour, whichever comes first. Annual, oil change, ELT, ELT battery, transponder, pitot-static and registration are set up for you. Add ADs, the prop, magnetos, or anything else.
 - **Sign-offs** with history. Signing off rolls the next due date and hours forward.
 - **VOR checks** (14 CFR 91.171): method, error, who signed, flags out-of-limit checks, and counts down the 30 days.
-- **Oil consumption**: quarts per hour between additions, the recent trend against the overall average, and a warning when it rises.
+- **Oil consumption**: tach hours per quart from one oil change or annual to the next, and a warning when the engine starts using more.
+- **Forecasts**: hour-based items get an expected month from your past year of flying, and items that land close together are suggested as one shop visit.
 - **Squawks**, including ones that ground the airplane.
 - **Flights** from ForeFlight, with Hobbs and tach driving every hour-based item.
 - **Reminders** once a day by email and/or Home Assistant, only when something is due soon, overdue or has changed (plus a Monday repeat).
@@ -37,7 +40,7 @@ Data lives in `./data/tracker.db` (SQLite). Back up that one file.
 
 ### Import a CSV
 
-ForeFlight on the web: Logbook, then export as CSV. Upload it on the **Import** page. Re-importing is safe because flights are matched and updated, never duplicated. Flights in other aircraft (rentals, club planes) are skipped.
+ForeFlight on the web: Logbook, then export as CSV. Upload it from **Flights > Import a logbook file**. Re-importing is safe because flights are matched and updated, never duplicated. Flights in other aircraft (rentals, club planes) are skipped.
 
 ### Automatic sync
 
@@ -61,13 +64,13 @@ docker compose run --rm -v /path/to/exports:/import airworthy python -m app.flig
 
 It brings over flights with Hobbs and tach, oil added (from Service Tracking), maintenance reminders with their current due dates and hours, the last VOR check, squawks, and the current meters. Reservations, sales and payments aren't imported. Re-running it updates instead of duplicating.
 
-Reminders keep Flight Circle's exact due dates and hours until you sign them off here. Known ones (annual, oil change, mags, plugs, recurring ADs, and so on) then roll forward on their regular interval. Check the intervals on the Maintenance page after importing.
+Reminders keep Flight Circle's exact due dates and hours until you sign them off here. Known ones (annual, oil change, mags, plugs, recurring ADs, and so on) then roll forward on their regular interval. Check the intervals on the Upkeep page after importing. Items you've already signed off here are left alone. ForeFlight entries dated up to your last Flight Circle check-in are treated as already covered, so hours aren't counted twice.
 
 ## Use it from Claude (connector)
 
-airworthy has an MCP endpoint at `/mcp`, so Claude can read status and make entries from any chat, including on your phone: "what's coming due?", "sign off the oil change at 3958.4", "log a VOR check at the MAF VOT, +2°", "new squawk: nav light out". The same connector lets a scheduled Claude task copy new ForeFlight logbook entries in (tool `import_foreflight_entries`).
+airworthy has an MCP endpoint at `/mcp`, so Claude can read status and make entries from any chat, including on your phone: "what's coming due?", "sign off the oil change at 3958.4", "log a VOR check at the VOT, +2°", "new squawk: nav light out". The same connector lets a scheduled Claude task copy new ForeFlight logbook entries in (tool `import_foreflight_entries`).
 
-Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `recent_flights`, `import_foreflight_entries`.
+Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `recent_flights`, `undo_last`, `import_foreflight_entries`.
 
 Set up:
 
@@ -76,11 +79,13 @@ Set up:
 3. In Claude, go to **Settings > Connectors > Add custom connector**. Use the URL `https://airworthy.example.com/mcp/<MCP_URL_SECRET>/` with no authentication.
 4. Recommended: add a Cloudflare WAF rule so only Anthropic's egress range `160.79.104.0/21` can reach `/mcp`, and only Anthropic or your own devices can reach `/api/foreflight/*`.
 
+**The pages themselves have no sign-in.** Requests that arrive through Cloudflare, or on a host in `MCP_ALLOWED_HOSTS`, only reach `/mcp` and `/api/foreflight/*`, which need the secret or token. With another reverse proxy, set `MCP_ALLOWED_HOSTS`, or limit the proxy to those two paths. To open the pages away from home, use a VPN such as Tailscale, or put a sign-in such as Cloudflare Access in front and then set `PUBLIC_UI=1`.
+
 Anything with the secret URL can make entries, so treat it like a password. If it leaks, change `MCP_URL_SECRET` and update the connector. Claude Code and any client that can send a header can use `Authorization: Bearer $API_TOKEN` at `https://airworthy.example.com/mcp/` instead.
 
 ## Home Assistant
 
-`GET /api/status` returns JSON for every aircraft: overall status, Hobbs and tach, each item's due date, hours and status, VOR, oil trend and open squawks. It has no auth, so keep it on your LAN.
+`GET /api/status` returns JSON for every aircraft: overall status, the VFR and IFR answers, Hobbs and tach, each item's due date, hours and status, VOR, oil trend and open squawks. It has no sign-in, so it only answers on your local network.
 
 ```yaml
 rest:

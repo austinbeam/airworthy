@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+{% macro val(k, d='') %}{{ it[k] if it and it[k] is not none else d }}{% endmacro %}
+{% macro num(label, k, d='') %}<label>{{ label }}<input name="{{ k }}" value="{{ val(k, d) }}" inputmode="decimal" pattern="[0-9.]*"></label>{% endmacro %}
+{% macro choice(label, k, options, d='') %}<label>{{ label }}<select name="{{ k }}">{% for o, t in options %}<option value="{{ o }}"{% if val(k, d) == o|string %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>{% endmacro %}
+<div class="w page"><section><p><a href="/a/{{ ac.tail }}/items">Back to Upkeep</a></p><h1 style="margin-top:12px">{{ it.name if it else 'Add an item' }}</h1>
+<form method="post" action="/a/{{ ac.tail }}/items"><input type="hidden" name="id" value="{{ val('id') }}">
+<label>Name<input name="name" value="{{ val('name') }}" required></label>
+<div class="pair">{{ choice('Kind', 'category', [('inspection','Inspection'),('ad','AD'),('component','Component'),('admin','Paperwork')], 'inspection') }}{{ choice('Required for', 'required', [('','Recommended only'),('vfr','Any flight'),('ifr','IFR only')]) }}</div>
+<label>Reference<input name="reference" value="{{ val('reference') }}" placeholder="AD number or regulation"></label>
+<h2>Repeats every</h2><div class="pair">{{ num('Hours', 'interval_hours') }}{{ choice('Meter', 'meter', [('tach','Tach'),('hobbs','Hobbs')], 'tach') }}{{ num('Months', 'interval_months') }}{{ num('Days', 'interval_days') }}</div>
+<label class="check"><input type="checkbox" name="end_of_month" value="1"{% if it and it.end_of_month %} checked{% endif %}>Good to the end of the month</label>
+<h2>Last done</h2><div class="pair"><label>Date<input type="date" name="last_done_date" value="{{ val('last_done_date') }}"></label>{{ num('Hours', 'last_done_hours') }}</div>
+<h2>Or due once at</h2><div class="pair"><label>Date<input type="date" name="due_date_fixed" value="{{ val('due_date_fixed') }}"></label>{{ num('Hours', 'due_hours_fixed') }}</div>
+<h2>Remind me</h2><div class="pair">{{ num('Days before', 'warn_days', 30) }}{{ num('Hours before', 'warn_hours', 10) }}</div>
+<label>Notes<textarea name="notes" rows="3">{{ val('notes') }}</textarea></label>
+{{ choice('Show it', 'active', [(1,'Yes'),(0,'No, hide it')], 1) }}<button class="btn pri">Save item</button></form></section>
+{% if log %}<section><h2>History</h2>{% for h in log %}<div class="row"><div><h3>{{ show(h.done_date) }}{% if h.done_hours is not none %}, at {{ '%.1f'|format(h.done_hours) }}{% endif %}</h3><p>{{ [h.by_whom, h.notes]|select|join(', ') }}</p></div></div>{% endfor %}</section>{% endif %}</div>{% endblock %}

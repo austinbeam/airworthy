@@ -8,7 +8,7 @@ import sqlite3
 import zipfile
 from datetime import date
 
-from . import db, library
+from . import breakdown, db, library
 
 AD_NUMBER = re.compile(r"\b(?:19|20)?(\d{2})-(\d{2})-(\d{2})\b")
 # Wording that names a standard item. Only used to suggest a link, never to change a due date.
@@ -70,7 +70,7 @@ def set_links(conn, entry_id: int, target: str, ids: list[int]) -> None:
 
 
 def save_entry(conn, aircraft_id: int, fields: dict, entry_id: int | None = None) -> int:
-    cols = ["book", "date", "tach", "total_time", "text", "signed_by", "check_note", "file_id", "page"]
+    cols = ["book", "date", "tach", "total_time", "text", "signed_by", "check_note", "file_id", "page", *breakdown.FIELDS]
     vals = [fields.get(c) for c in cols]
     if entry_id:
         conn.execute(f"UPDATE log_entries SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ? AND aircraft_id = ?",
@@ -80,15 +80,24 @@ def save_entry(conn, aircraft_id: int, fields: dict, entry_id: int | None = None
                         [aircraft_id, *vals]).lastrowid
 
 
-def search(conn, aircraft_id: int, words: str = "", book: str = "", limit: int = 100) -> list[dict]:
+def set_breakdown(conn, entry_id: int, cleaned: dict) -> None:
+    conn.execute(f"UPDATE log_entries SET {', '.join(c + ' = ?' for c in breakdown.FIELDS)} WHERE id = ?",
+                 [*(cleaned[c] for c in breakdown.FIELDS), entry_id])
+
+
+def search(conn, aircraft_id: int, words: str = "", book: str = "", limit: int = 100, system: str = "") -> list[dict]:
     """Entries containing every word, newest first."""
     sql, args = "SELECT * FROM log_entries WHERE aircraft_id = ?", [aircraft_id]
     if book:
         sql, args = sql + " AND book = ?", [*args, book]
+    if system:
+        sql, args = sql + " AND system = ?", [*args, system]
     for w in words.split():
         like = "%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        sql += " AND (text LIKE ? ESCAPE '\\' OR IFNULL(signed_by,'') LIKE ? ESCAPE '\\' OR IFNULL(date,'') LIKE ? ESCAPE '\\')"
-        args += [like] * 3
+        places = [f"IFNULL({c},'') LIKE ? ESCAPE '\\'" for c in ("text", "signed_by", "date", "title", "summary")]
+        places.append("EXISTS (SELECT 1 FROM json_tree(log_entries.details) WHERE atom LIKE ? ESCAPE '\\')")
+        sql += f" AND ({' OR '.join(places)})"
+        args += [like] * len(places)
     return with_links(conn, conn.execute(sql + " ORDER BY date IS NULL, date DESC, id DESC LIMIT ?", [*args, limit]))
 
 
@@ -96,6 +105,7 @@ def with_links(conn, rows) -> list[dict]:
     out = []
     for r in rows:
         e = dict(r)
+        e["parsed"] = breakdown.view(e)
         e["items"] = conn.execute("SELECT i.* FROM links l JOIN items i ON i.id = l.target_id "
                                   "WHERE l.source = 'entry' AND l.source_id = ? AND l.target = 'item'", (e["id"],)).fetchall()
         e["squawks"] = conn.execute("SELECT q.* FROM links l JOIN squawks q ON q.id = l.target_id "
@@ -146,18 +156,20 @@ def _day(v):
 
 
 def import_bundle(conn, aircraft_id: int, stream) -> dict:
-    """Load a zip holding logbook.json and the scans it names. Loading it twice adds nothing.
+    """Load a zip holding logbook.json and the scans it names. Loading it twice adds nothing, except a breakdown for
+    entries that have none yet.
 
     logbook.json: {"files": [{"path", "title", "kind", "book", "read_pages": [..]}],
                    "entries": [{"file": <path>, "page", "book", "date", "tach", "total_time", "text",
-                                "signed_by", "check_note", "items": [<item name>]}],
+                                "signed_by", "check_note", "items": [<item name>], "title", "summary", "system", "hobbs",
+                                "work": [{"head", "text"}], "parts": [{"name", "pn", "sn"}], "tests": [{"label", "value"}]}],
                    "ads": [{"number", "title", "status", "note", "effective", "file", "page"}],
                    "details": {"make_model", "serial", "engine", "propeller"},
                    "clocks": [{"component", "total", "meter", "reading", "basis"}],
                    "sign_offs": [{"item", "date", "hours", "by", "notes"}]}
     Details and clocks only fill in what's blank, and a sign-off only counts for an item with no date or hours yet.
     """
-    counts = {"files": 0, "entries": 0, "links": 0, "ads": 0, "already_here": 0, "sign_offs": 0}
+    counts = {"files": 0, "entries": 0, "links": 0, "ads": 0, "already_here": 0, "broken_down": 0, "sign_offs": 0}
     try:
         z = zipfile.ZipFile(stream)
         data = json.loads(z.read("logbook.json"))
@@ -166,21 +178,33 @@ def import_bundle(conn, aircraft_id: int, stream) -> dict:
     from . import advisories
     items = conn.execute("SELECT * FROM items WHERE aircraft_id = ?", (aircraft_id,)).fetchall()
     by_name = {i["name"].lower(): i["id"] for i in items}
-    ids = {}
+    ids, old_files, wordings = {}, set(), {e.get("text") for e in data.get("entries", [])}
     try:
         for f in data.get("files", []):
             fid, new = library.add(conn, aircraft_id, [io.BytesIO(z.read(f["path"]))], f.get("title") or f["path"],
                                    f.get("kind", "logbook"), f.get("book"))
             ids[f["path"]] = fid
+            if not new:
+                old_files.add(fid)
             counts["files"] += new
             for p in f.get("read_pages", []):
                 mark_read(conn, fid, int(p))
         for e in data.get("entries", []):
-            fields = {**e, "file_id": ids.get(e.get("file")), "date": _day(e.get("date"))}
+            fields = {**e, **breakdown.clean(e), "file_id": ids.get(e.get("file")), "date": _day(e.get("date"))}
             fields["book"] = e.get("book") if e.get("book") in library.BOOKS else "airframe"
-            if conn.execute("SELECT 1 FROM log_entries WHERE aircraft_id = ? AND date IS ? AND text = ? AND file_id IS ? AND page IS ?",
-                            (aircraft_id, fields["date"], e["text"], fields["file_id"], e.get("page"))).fetchone():
+            here = conn.execute("SELECT id, title, details FROM log_entries WHERE aircraft_id = ? AND date IS ? AND text = ? AND file_id IS ? AND page IS ?",
+                            (aircraft_id, fields["date"], e["text"], fields["file_id"], e.get("page"))).fetchone()
+            if here is None and fields["file_id"] in old_files:
+                # Someone may have corrected the wording since. The same page and day, with wording this file doesn't have, is that entry.
+                here = next((r for r in conn.execute("SELECT id, title, details, text FROM log_entries WHERE aircraft_id = ? AND file_id = ? "
+                                                     "AND page IS ? AND date IS ? ORDER BY id",
+                                                     (aircraft_id, fields["file_id"], e.get("page"), fields["date"]))
+                             if r["text"] not in wordings), None)
+            if here:
                 counts["already_here"] += 1
+                if fields["title"] and not here["title"] and not here["details"]:
+                    counts["broken_down"] += 1
+                    set_breakdown(conn, here["id"], fields)
                 continue
             eid = save_entry(conn, aircraft_id, fields)
             counts["entries"] += 1

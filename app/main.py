@@ -7,6 +7,7 @@ import re
 import secrets
 from contextlib import asynccontextmanager
 from datetime import date, datetime
+from itertools import zip_longest
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -15,8 +16,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.background import BackgroundTask
+from starlette.datastructures import FormData
 
-from . import actions, advisories, backup, costs, db, due, foreflight, insights, library, logbook, mcp_server, notify, plans
+from . import actions, advisories, backup, breakdown, costs, db, due, foreflight, insights, library, logbook, mcp_server, notify, plans
 
 APP_NAME = os.environ.get("APP_NAME", "airworthy")
 HERE = Path(__file__).parent
@@ -26,6 +28,7 @@ templates.env.globals["APP_NAME"] = APP_NAME
 templates.env.globals["ASSET_VERSION"] = int(max(f.stat().st_mtime for f in (HERE / "static").glob("app.*")))
 templates.env.globals["show"] = lambda d: insights.day(date.fromisoformat(d) if isinstance(d, str) else d, date.today())
 templates.env.globals["full"] = lambda d: insights.day(date.fromisoformat(d) if isinstance(d, str) else d, date.min)
+templates.env.globals["SYSTEMS"] = breakdown.SYSTEMS
 templates.env.globals["month"] = lambda d: insights.month(d, date.today())
 
 conn = db.current
@@ -453,16 +456,17 @@ async def bad_value(request: Request, e: ValueError):
 # --- logbook ---------------------------------------------------------------
 
 @app.get("/a/{tail}/logbook", response_class=HTMLResponse)
-def logbook_page(request: Request, tail: str, q: str = "", book: str = "", all: int = 0):
+def logbook_page(request: Request, tail: str, q: str = "", book: str = "", system: str = "", all: int = 0):
     ac = _aircraft_or_404(tail)
     book = book if book in library.BOOKS else ""
-    entries = logbook.search(conn(), ac["id"], q, book, 5000 if all else 41)
+    system = system if system in breakdown.SYSTEMS else ""
+    entries = logbook.search(conn(), ac["id"], q, book, 5000 if all else 41, system)
     waiting = {f["id"]: len(pages) for f, pages in logbook.unread(conn(), ac["id"])}
     files = conn().execute("SELECT * FROM files WHERE aircraft_id = ? ORDER BY kind DESC, id", (ac["id"],)).fetchall()
     checks = conn().execute("SELECT * FROM log_entries WHERE aircraft_id = ? AND check_note IS NOT NULL ORDER BY date",
                             (ac["id"],)).fetchall()
     return page(request, "logbook.html", ac, tab="logbook", entries=entries if all else entries[:40],
-                more=not all and len(entries) > 40, q=q, book=book, files=files, waiting=waiting, checks=checks)
+                more=not all and len(entries) > 40, q=q, book=book, system=system, files=files, waiting=waiting, checks=checks)
 
 
 @app.post("/a/{tail}/files")
@@ -574,11 +578,15 @@ def entry_page(request: Request, tail: str, eid: int):
                 newer=newer, squawks=_all_squawks(ac), squawk_ids=[q["id"] for q in e["squawks"]])
 
 
+async def _form(request: Request) -> FormData:
+    return await request.form()
+
+
 @app.post("/a/{tail}/entries")
-def save_entry(tail: str, id: str = Form(""), book: str = Form("airframe"), date_: str = Form("", alias="date"), tach: str = Form(""),
+def save_entry(tail: str, form: FormData = Depends(_form), id: str = Form(""), book: str = Form("airframe"), date_: str = Form("", alias="date"), tach: str = Form(""),
                total_time: str = Form(""), text: str = Form(...), signed_by: str = Form(""), check_note: str = Form(""),
                file_id: str = Form(""), page_: str = Form("", alias="page"), items: list[int] = Form([]), squawks: list[int] = Form([]),
-               links_shown: str = Form("")):
+               links_shown: str = Form(""), title: str = Form(""), summary: str = Form(""), system: str = Form(""), hobbs: str = Form("")):
     ac = _aircraft_or_404(tail)
     if _i(id):
         _entry_or_404(ac, _i(id))
@@ -590,6 +598,10 @@ def save_entry(tail: str, id: str = Form(""), book: str = Form("airframe"), date
     fields = dict(book=book if book in library.BOOKS else "airframe", date=_day(date_) if date_ else None, tach=_f(tach),
                   total_time=_f(total_time), text=text.strip(), signed_by=_s(signed_by), check_note=_s(check_note),
                   file_id=_i(file_id), page=_i(page_))
+    # Each group is a set of rows, sent as one list per column.
+    groups = {g: [dict(zip(keys, row)) for row in zip_longest(*(form.getlist(f"{g}_{k}") for k in keys), fillvalue="")]
+              for g, keys in breakdown.KEYS.items()}
+    fields |= breakdown.clean(dict(title=title, summary=summary, system=system, hobbs=hobbs, **groups))
     undo_id, eid = actions.save_entry(conn(), ac["id"], fields, _i(id), items if links_shown else None,
                                       [q for q in squawks if q in mine])
     return back(ac["tail"], f"/a/{ac['tail']}/entries/{eid}", saved=undo_id)

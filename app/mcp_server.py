@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from . import actions, advisories, costs, db, due, foreflight, library, logbook, plans
+from . import actions, advisories, breakdown, costs, db, due, foreflight, library, logbook, plans
 
 mcp = MCPServer(
     name="airworthy",
@@ -255,7 +255,8 @@ def http_app(allowed_hosts: list[str] | None = None):
 def _entry_dict(e):
     return {"id": e["id"], "book": e["book"], "date": e["date"], "tach": e["tach"], "total_time": e["total_time"], "text": e["text"],
             "signed_by": e["signed_by"], "check_note": e["check_note"], "file_id": e["file_id"], "page": e["page"],
-            "items": [i["name"] for i in e["items"]]}
+            "items": [i["name"] for i in e["items"]], "broken_down": e["parsed"]["done"], "title": e["parsed"]["title"],
+            "summary": e["summary"], "system": e["system"], "hobbs": e["hobbs"], **{k: e["parsed"][k] for k in breakdown.KEYS}}
 
 
 @tool
@@ -274,7 +275,7 @@ def next_unread_page(tail: str | None = None) -> list:
     f, pages = waiting[0]
     names = [r["name"] for r in _c().execute("SELECT name FROM items WHERE aircraft_id = ? AND active = 1", (ac["id"],))]
     note = (f"File {f['id']} ({f['title']}, {f['book'] or 'airframe'} logbook), page {pages[0]} of {f['pages']}. "
-            f"{sum(len(p) for _, p in waiting)} pages left. Type in each entry with add_logbook_entries, exactly as written. Use "
+            f"{sum(len(p) for _, p in waiting)} pages left. Type in each entry with add_logbook_entries, exactly as written, and break it down as that tool describes. Use "
             f"check_note for anything you can't read with confidence, and never guess a date or a time. Items: {names}")
     return [note, Image(data=library.page_image(f, pages[0], 1600).read_bytes(), format="jpeg")]
 
@@ -285,6 +286,13 @@ def add_logbook_entries(entries: list[dict], file_id: int | None = None, page: i
 
     Each entry: text (required), date (YYYY-MM-DD), tach, total_time, signed_by, book, check_note (what was hard to read),
     items (names of the maintenance items it backs up). This never changes a due date; use sign_off_item for that.
+
+    Also break each entry down, using only what the text says:
+    title (a few plain words, like "Oil change and new spark plugs"), summary (one short line for what the title leaves out),
+    system (inspection, engine, propeller, fuel, gear, controls, electrical, avionics, cabin or airframe; inspection for
+    annual and 100-hour entries), hobbs, work ([{head, text}], head being Inspection, Servicing, Repairs, Replaced, Installed,
+    ADs and so on), parts ([{name, pn, sn}], parts fitted, with numbers exactly as written) and tests ([{label, value}], such
+    as {"label": "Cyl 1", "value": "76/80"}).
     """
     ac = _ac(tail)
     f = None
@@ -299,7 +307,7 @@ def add_logbook_entries(entries: list[dict], file_id: int | None = None, page: i
         book = e.get("book") or (f and f["book"]) or "airframe"
         if book not in library.BOOKS:
             raise ValueError(f"book must be one of {list(library.BOOKS)}")
-        fields = {**e, "date": date.fromisoformat(e["date"]).isoformat() if e.get("date") else None, "book": book,
+        fields = {**e, **breakdown.clean(e), "date": date.fromisoformat(e["date"]).isoformat() if e.get("date") else None, "book": book,
                   "file_id": file_id, "page": page}
         ready.append((fields, [_item(ac, n)["id"] for n in e["items"]] if "items" in e else None))
     ids = [actions.save_entry(_c(), ac["id"], fields, None, items)[1] for fields, items in ready]
@@ -307,6 +315,20 @@ def add_logbook_entries(entries: list[dict], file_id: int | None = None, page: i
         logbook.mark_read(_c(), file_id, page)
         _c().commit()
     return {"entry_ids": ids, "pages_left": sum(len(p) for _, p in logbook.unread(_c(), ac["id"]))}
+
+
+@tool
+def break_down_entry(entry_id: int, title: str, system: str, summary: str | None = None, hobbs: float | None = None,
+                     work: list[dict] | None = None, parts: list[dict] | None = None, tests: list[dict] | None = None,
+                     tail: str | None = None) -> dict:
+    """Add or replace the breakdown of an entry that's already saved (search_logbook shows broken_down: false when it has none).
+
+    Fields are the same as in add_logbook_entries. The entry's own wording isn't changed.
+    """
+    if _c().execute("SELECT 1 FROM log_entries WHERE id = ? AND aircraft_id = ?", (entry_id, _ac(tail)["id"])).fetchone() is None:
+        raise ValueError("No such entry")
+    actions.break_down(_c(), entry_id, dict(title=title, system=system, summary=summary, hobbs=hobbs, work=work, parts=parts, tests=tests))
+    return {"saved": True}
 
 
 # --- costs and ADs ---------------------------------------------------------

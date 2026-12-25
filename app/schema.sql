@@ -157,6 +157,11 @@ CREATE TABLE IF NOT EXISTS log_entries (
     check_note   TEXT,                             -- what was hard to read, until someone confirms it
     file_id      INTEGER,
     page         INTEGER,
+    title        TEXT,                             -- the breakdown: see app/breakdown.py
+    summary      TEXT,
+    system       TEXT,
+    hobbs        REAL,
+    details      TEXT,                             -- JSON: work, parts and tests
     created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS log_entries_by_date ON log_entries(aircraft_id, date);

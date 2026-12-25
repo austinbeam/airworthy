@@ -92,6 +92,10 @@ def _migrate(conn):
                       ("overhaul_cost", "REAL"), ("overhaul_hours", "REAL")):
         if col not in have:
             conn.execute(f"ALTER TABLE aircraft ADD COLUMN {col} {kind}")
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(log_entries)")}
+    for col, kind in (("title", "TEXT"), ("summary", "TEXT"), ("system", "TEXT"), ("hobbs", "REAL"), ("details", "TEXT")):
+        if col not in have:
+            conn.execute(f"ALTER TABLE log_entries ADD COLUMN {col} {kind}")
     conn.commit()
 
 

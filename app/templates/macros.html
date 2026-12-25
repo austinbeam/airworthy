@@ -23,10 +23,26 @@ data-sheet="sign" data-id="{{ v.item.id }}" data-name="{{ v.item.name }}" data-w
 <p class="{{ 'unknown' if not vor.due_date else kind[vor.status] }}"><b>{% if not vor.due_date %}None logged{% elif vor.days_left < 0 %}Lapsed {{ show(vor.due_date) }}{% elif vor.days_left == 0 %}Good through today{% else %}Good through {{ show(vor.due_date) }}{% endif %}</b></p>
 <p>Needed within 30 days to use VORs under IFR</p></div><button type="button" class="btn" data-sheet="vor">Log check</button></div>
 {%- endmacro %}
+{% macro system(e) -%}{% if e.system %}<span class="sys sys-{{ e.system }}">{{ SYSTEMS[e.system] }}</span>{% endif %}{%- endmacro %}
+{% macro who(s) -%}{{ s.name }}{% for r in s.ratings %} <span class="chip">{{ r }}</span>{% endfor %}{%- endmacro %}
 {% macro entry_row(e, tail, show, books) -%}
 <a class="row ent" href="/a/{{ tail }}/entries/{{ e.id }}">{% if e.file_id %}<img src="/a/{{ tail }}/files/{{ e.file_id }}/{{ e.page }}.jpg?w=360" alt="" loading="lazy" width="84" height="64">{% else %}<span class="ph"></span>{% endif %}
-<div><h3>{{ show(e.date) if e.date else 'No date' }}{% if e.tach is not none %}, tach {{ '%.1f'|format(e.tach) }}{% endif %}</h3><p>{{ books[e.book] }}{% if e.signed_by %}, {{ e.signed_by }}{% endif %}</p><p class="tx">{{ e.text|truncate(150) }}</p>
+<div><h3>{{ e.parsed.title }}</h3><p>{{ show(e.date) if e.date else 'No date' }}{% if e.tach is not none %}, tach {{ '%.1f'|format(e.tach) }}{% endif %}</p>{% if e.summary %}<p>{{ e.summary }}</p>{% endif %}
 {% if e.check_note %}<p class="unknown"><b>Check the reading</b></p>{% endif %}{% for i in e['items'] %}<span class="tag">{{ i.name }}</span>{% endfor %}</div></a>
+{%- endmacro %}
+{% macro entry_view(e, tail, books, full, actions=true) -%}
+{% set p = e.parsed %}{% set d = p.done or p.tests %}<div class="card">
+{% if d or actions %}<div class="cardtop">{% if d %}<div class="flip" role="radiogroup" aria-label="Show"><label><input type="radio" name="v{{ e.id }}" checked>Parsed</label><label><input type="radio" name="v{{ e.id }}" class="raw">As written</label></div>{% else %}<span></span>{% endif %}
+{% if actions %}<div class="acts"><a class="btn" href="/a/{{ tail }}/entries/{{ e.id }}#edit">Edit</a>{% if e.file_id %}<a class="btn dark" href="/a/{{ tail }}/entries/{{ e.id }}">View scan</a>{% endif %}</div>{% endif %}</div>{% endif %}
+<dl class="facts"><div><dt>Date</dt><dd>{{ full(e.date) if e.date else 'None' }}</dd></div>{% if e.tach is not none %}<div><dt>Tach</dt><dd>{{ '{:,.1f}'.format(e.tach) }}</dd></div>{% endif %}{% if e.hobbs is not none %}<div><dt>Hobbs</dt><dd>{{ '{:,.1f}'.format(e.hobbs) }}</dd></div>{% endif %}{% if e.total_time is not none and e.total_time != e.tach %}<div><dt>Total time</dt><dd>{{ '{:,.1f}'.format(e.total_time) }}</dd></div>{% endif %}<div><dt>Logbook</dt><dd>{{ books[e.book] }}</dd></div>
+{% if e.signed_by %}<div><dt>Signed by</dt><dd>{{ who(p.signer) }}{% if p.signer.rest %}<small>{{ p.signer.rest }}</small>{% endif %}</dd></div>{% endif %}</dl>
+{% if e.check_note %}<p class="unknown s"><b>Check against the page:</b> {{ e.check_note }}</p>{% endif %}
+{% if d %}<div class="parsed">{% for w in p.work %}{% if w.head %}<h4>{{ w.head }}</h4>{% endif %}<p>{{ w.text }}</p>{% endfor %}
+{% if not p.done %}<p class="tx">{{ e.text }}</p>{% endif %}
+{% if p.parts %}<h4>Parts</h4><table><thead><tr><th>Part</th><th>P/N</th></tr></thead><tbody>{% for r in p.parts %}<tr><td>{{ r.name }}{% if r.sn %}<small>S/N {{ r.sn }}</small>{% endif %}</td><td>{{ r.pn }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if p.tests %}<h4>Tests</h4><div class="tiles">{% for t in p.tests %}<div><span>{{ t.label }}</span><b>{{ t.value }}</b></div>{% endfor %}</div>{% endif %}
+</div>{% endif %}<p class="tx written"{% if not d %} style="display:block"{% endif %}>{{ e.text }}</p>
+{% if e['items'] or e.squawks %}<p>{% for i in e['items'] %}<a class="tag" href="/a/{{ tail }}/items/{{ i.id }}">{{ i.name }}</a>{% endfor %}{% for q in e.squawks %}<a class="tag" href="/a/{{ tail }}/squawks">{{ q.title }}</a>{% endfor %}</p>{% endif %}</div>
 {%- endmacro %}
 {% macro file_row(f, tail, books, left=0) -%}
 <a class="row ent" href="/a/{{ tail }}/files/{{ f.id }}"><img src="/a/{{ tail }}/files/{{ f.id }}/1.jpg?w=360" alt="" loading="lazy" width="84" height="64"><div><h3>{{ f.title }}</h3>

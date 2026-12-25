@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import advisories, db, due, insights, library, logbook
+from . import advisories, breakdown, db, due, insights, library, logbook
 
 
 def _when(d: date) -> str:
@@ -160,6 +160,12 @@ def save_entry(conn, aircraft_id: int, fields: dict, entry_id=None, items=None, 
     new = [db.added("links", r["id"]) for r in conn.execute("SELECT id FROM links WHERE source = 'entry' AND source_id = ?", (eid,))]
     ops = was + ([] if entry_id else [db.added("log_entries", eid)]) + new
     return db.record_undo(conn, "Logbook entry saved.", ops), eid
+
+
+def break_down(conn, entry_id: int, fields: dict) -> int:
+    was = db.before(conn, "log_entries", entry_id)
+    logbook.set_breakdown(conn, entry_id, breakdown.clean(fields))
+    return db.record_undo(conn, "Entry breakdown saved.", [was])
 
 
 def delete_entry(conn, entry_id: int) -> int:

@@ -14,7 +14,7 @@ The first screen answers "can I go?": whether anything on record blocks a VFR or
 - **Oil consumption**: tach hours per quart from one oil change or annual to the next, and a warning when the engine starts using more.
 - **Forecasts**: hour-based items get an expected month from your past year of flying, and items that land close together are suggested as one shop visit.
 - **Squawks**, including ones that ground the airplane.
-- **Logbooks**: photograph or scan the maintenance logbooks, search every entry, and tie each one to the item, AD or squawk it covers. A sign-off with a photo files the page for you.
+- **Logbooks**: photograph or scan the maintenance logbooks, search every entry, and tie each one to the item, AD or squawk it covers. Each entry shows its title, system, parts with part numbers and test results, next to the original wording and the scanned page. A sign-off with a photo files the page for you.
 - **Airworthiness directives**: your AD record with the reason each one does or doesn't apply, plus a weekly check of the Federal Register for new ones that mention your airplane, engine or prop.
 - **Total time** on the airframe, engine and prop, carried forward by the tach or Hobbs.
 - **Costs** per flight hour, with receipts, and what to have set aside for the next overhaul.
@@ -52,9 +52,9 @@ Scans are copied there too. **More > Backups** shows when the last one ran, and 
 
 ## Logbooks
 
-**Logbook > Add pages** takes a PDF, or several photos at once (they become one file in the order chosen). HEIC photos aren't supported, so set the phone's camera to JPEG. Then either type entries in from each page, or ask Claude, through the connector below, to "read the next logbook page". It types in each entry, links it to the items it covers, and flags anything hard to read for you to check. Linking an entry never changes a due date by itself; when an entry is newer than the last sign-off, the app offers to use it.
+**Logbook > Add pages** takes a PDF, or several photos at once (they become one file in the order chosen). HEIC photos aren't supported, so set the phone's camera to JPEG. Then either type entries in from each page, or ask Claude, through the connector below, to "read the next logbook page". It types in each entry, breaks it down into a title, system, work done, parts and test results, links it to the items it covers, and flags anything hard to read for you to check. Linking an entry never changes a due date by itself; when an entry is newer than the last sign-off, the app offers to use it.
 
-A finished set can be loaded in one go: upload a `.zip` holding the scans and a `logbook.json` (format in `app/logbook.py`). It can also carry an AD record, total times and aircraft details. Loading it twice adds nothing.
+A finished set can be loaded in one go: upload a `.zip` holding the scans and a `logbook.json` (format in `app/logbook.py`). It can also carry an AD record, total times and aircraft details. Loading it twice adds nothing, except a breakdown for entries that have none yet. For entries you typed in yourself, ask Claude to "break down my logbook entries", or fill in **Breakdown** when editing one. The original wording always stays as it was.
 
 ## Getting flights in from ForeFlight
 
@@ -110,7 +110,7 @@ Reminders keep Flight Circle's exact due dates and hours until you sign them off
 
 airworthy has an MCP endpoint at `/mcp`, so Claude can read status and make entries from any chat, including on your phone: "what's coming due?", "sign off the oil change at 3958.4", "log a VOR check at the VOT, +2°", "new squawk: nav light out". The same connector lets a scheduled Claude task copy in new ForeFlight logbook entries and planned flights.
 
-Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `log_meters`, `recent_flights`, `search_logbook`, `next_unread_page`, `add_logbook_entries`, `list_ads`, `answer_ad`, `log_expense`, `undo_last`, `start_foreflight_sync`, `import_foreflight_entries`, `save_planned_flights`.
+Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `log_meters`, `recent_flights`, `search_logbook`, `next_unread_page`, `add_logbook_entries`, `break_down_entry`, `list_ads`, `answer_ad`, `log_expense`, `undo_last`, `start_foreflight_sync`, `import_foreflight_entries`, `save_planned_flights`.
 
 Set up:
 

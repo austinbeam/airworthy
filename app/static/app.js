@@ -61,6 +61,15 @@
       });
     }
   });
+  document.addEventListener('change', e => { if (e.target.matches('[data-go]')) e.target.form.requestSubmit(); });
+  // Filling the last line of a list adds an empty one under it.
+  document.addEventListener('input', e => {
+    const set = e.target.closest('[data-rows]'), last = set && set.lastElementChild;
+    if (!last || !last.contains(e.target) || !e.target.value) return;
+    const next = last.cloneNode(true);
+    next.querySelectorAll('input, textarea').forEach(i => { i.value = ''; });
+    set.append(next);
+  });
   document.addEventListener('input', e => { const f = e.target.closest('[data-vor]'); if (f) checkVor(f); });
 
   // One tap, one entry: the button rests while the page saves.
@@ -69,6 +78,9 @@
 
   const tape = $('.tape'), now = $('.now');
   if (tape && now) tape.scrollLeft = now.offsetLeft - 165;
+
+  const edit = location.hash === '#edit' && $('#edit');
+  if (edit) { edit.open = true; edit.scrollIntoView(); }
 
   const toast = $('#toast');
   if (toast) {

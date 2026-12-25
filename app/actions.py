@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import db, due, insights
+from . import advisories, db, due, insights, library, logbook
 
 
 def _when(d: date) -> str:
@@ -11,14 +11,25 @@ def _when(d: date) -> str:
 
 
 def sign_off(conn, item_id: int, done_date: str, done_hours=None, by_whom=None, notes=None,
-             next_due_date=None, next_due_hours=None) -> int:
+             next_due_date=None, next_due_hours=None, photos=()) -> int:
     was = db.before(conn, "items", item_id)
+    if photos:  # first, so an unreadable photo stops the sign-off instead of half-saving it
+        book = logbook.book_for(was["row"]["name"])
+        fid, more = _attach(conn, was["row"]["aircraft_id"], photos, f"{was['row']['name']}, {done_date}", "logbook", book)
     log_id = db.sign_off_item(conn, item_id, done_date, done_hours, by_whom, notes, next_due_date, next_due_hours)
     it = dict(conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone())
     d = due.item_due(it, date.today(), db.current_hours(conn, it["aircraft_id"]))
     parts = ([_when(d.due_date)] if d.due_date else []) + ([f"{d.due_hours:.1f} {it['meter']}"] if d.due_hours is not None else [])
     label = f"{it['name']} saved." + (f" Next {' or '.join(parts)}." if parts else "")
-    return db.record_undo(conn, label, [was, db.added("item_log", log_id)])
+    ops = [was, db.added("item_log", log_id)]
+    if photos:
+        # A photo of the logbook page becomes a logbook entry, tied to this item.
+        text = f"{it['name']}. {notes}" if notes else f"{it['name']}. See the page."
+        eid = logbook.save_entry(conn, it["aircraft_id"], dict(book=book, date=done_date, text=text, signed_by=by_whom, file_id=fid,
+                                                               page=1, tach=done_hours if it["meter"] == "tach" else None))
+        lid = logbook.link(conn, "entry", eid, "item", item_id)
+        ops += [*more, db.added("log_entries", eid), db.added("links", lid)]
+    return db.record_undo(conn, label, ops)
 
 
 def save_item(conn, aircraft_id: int, fields: dict) -> int:
@@ -50,10 +61,23 @@ def add_oil(conn, aircraft_id: int, added: str, quarts: float, tach=None, oil_ch
     return db.record_undo(conn, label, [db.added("oil_adds", cur.lastrowid)]), tach
 
 
-def add_squawk(conn, aircraft_id: int, title: str, detail=None, grounding=False, opened=None) -> tuple[int, int]:
+def _attach(conn, aircraft_id: int, photos, title: str, kind: str = "photo", book=None, target=None, target_id=None):
+    """Store photos and tie them to something. Returns (file id, undo steps)."""
+    fid, new = library.add(conn, aircraft_id, list(photos), title, kind, book)
+    ops = [db.added("files", fid)] if new else []
+    if target:
+        lid = logbook.link(conn, "file", fid, target, target_id)
+        ops += [db.added("links", lid)] if lid else []
+    return fid, ops
+
+
+def add_squawk(conn, aircraft_id: int, title: str, detail=None, grounding=False, opened=None, photos=()) -> tuple[int, int]:
     cur = conn.execute("INSERT INTO squawks (aircraft_id, opened, title, detail, grounding) VALUES (?,?,?,?,?)",
                        (aircraft_id, opened or date.today().isoformat(), title, detail, 1 if grounding else 0))
-    return db.record_undo(conn, "Squawk saved.", [db.added("squawks", cur.lastrowid)]), cur.lastrowid
+    ops = [db.added("squawks", cur.lastrowid)]
+    if photos:
+        ops += _attach(conn, aircraft_id, photos, title, target="squawk", target_id=cur.lastrowid)[1]
+    return db.record_undo(conn, "Squawk saved.", ops), cur.lastrowid
 
 
 def close_squawk(conn, aircraft_id: int, squawk_id: int, closed: str, resolution=None) -> int | None:
@@ -73,3 +97,107 @@ def delete_flight(conn, aircraft_id: int, flight_id: int) -> int | None:
     was = db.before(conn, "flights", flight_id)
     n = conn.execute("DELETE FROM flights WHERE id = ? AND aircraft_id = ?", (flight_id, aircraft_id)).rowcount
     return db.record_undo(conn, "Flight deleted.", [was]) if n else None
+
+
+# --- logbook ---------------------------------------------------------------
+
+def add_file(conn, aircraft_id: int, streams, title: str, kind: str, book: str | None) -> tuple[int | None, int]:
+    fid, new = library.add(conn, aircraft_id, streams, title, kind, book)
+    return (db.record_undo(conn, f"{title} saved.", [db.added("files", fid)]) if new else None), fid
+
+
+def edit_file(conn, file_id: int, title: str, kind: str, book: str | None) -> int:
+    was = db.before(conn, "files", file_id)
+    kind = kind if kind in library.KINDS else "document"
+    conn.execute("UPDATE files SET title = ?, kind = ?, book = ? WHERE id = ?",
+                 (title, kind, book if kind == "logbook" and book in library.BOOKS else None, file_id))
+    return db.record_undo(conn, "Saved.", [was])
+
+
+def _links_of(conn, source: str, source_id: int) -> list[dict]:
+    return [db.before(conn, "links", r["id"]) for r in
+            conn.execute("SELECT id FROM links WHERE source = ? AND source_id = ?", (source, source_id)).fetchall()]
+
+
+def delete_file(conn, file_id: int) -> int:
+    """Take a file off the list. Its bytes stay on disk, so Undo and older backups still work."""
+    if conn.execute("SELECT 1 FROM log_entries WHERE file_id = ?", (file_id,)).fetchone():
+        raise ValueError("Logbook entries point at this file. Delete or move those entries first.")
+    ops = _links_of(conn, "file", file_id) + [db.before(conn, "files", file_id)]
+    conn.execute("DELETE FROM links WHERE source = 'file' AND source_id = ?", (file_id,))
+    conn.execute("DELETE FROM files WHERE id = ?", (file_id,))
+    return db.record_undo(conn, "File removed.", ops)
+
+
+def save_entry(conn, aircraft_id: int, fields: dict, entry_id=None, items=None, squawks=None) -> tuple[int, int]:
+    """Save a logbook entry. items=None links whatever the wording suggests."""
+    was = ([db.before(conn, "log_entries", entry_id)] + _links_of(conn, "entry", entry_id)) if entry_id else []
+    eid = logbook.save_entry(conn, aircraft_id, fields, entry_id)
+    if items is None:
+        rows = conn.execute("SELECT * FROM items WHERE aircraft_id = ? AND active = 1", (aircraft_id,)).fetchall()
+        items = logbook.suggest(rows, fields["text"])
+    logbook.set_links(conn, eid, "item", items)
+    if squawks is not None:
+        logbook.set_links(conn, eid, "squawk", squawks)
+    new = [db.added("links", r["id"]) for r in conn.execute("SELECT id FROM links WHERE source = 'entry' AND source_id = ?", (eid,))]
+    ops = was + ([] if entry_id else [db.added("log_entries", eid)]) + new
+    return db.record_undo(conn, "Logbook entry saved.", ops), eid
+
+
+def delete_entry(conn, entry_id: int) -> int:
+    ops = _links_of(conn, "entry", entry_id) + [db.before(conn, "log_entries", entry_id)]
+    conn.execute("DELETE FROM links WHERE source = 'entry' AND source_id = ?", (entry_id,))
+    conn.execute("DELETE FROM log_entries WHERE id = ?", (entry_id,))
+    return db.record_undo(conn, "Entry deleted.", ops)
+
+
+# --- costs, details, ADs ---------------------------------------------------
+
+def add_expense(conn, aircraft_id: int, day: str, category: str, amount: float, vendor=None, notes=None, monthly=False, photos=()) -> int:
+    if amount is None:
+        raise ValueError("Enter an amount.")
+    cur = conn.execute("INSERT INTO expenses (aircraft_id, date, category, amount, vendor, notes, monthly) VALUES (?,?,?,?,?,?,?)",
+                       (aircraft_id, day, category, amount, vendor, notes, int(monthly)))
+    ops = [db.added("expenses", cur.lastrowid)]
+    if photos:
+        ops += _attach(conn, aircraft_id, photos, f"{vendor or category}, {day}", "document", target="expense", target_id=cur.lastrowid)[1]
+    return db.record_undo(conn, f"${amount:,.2f} saved.", ops)
+
+
+def change_expense(conn, aircraft_id: int, expense_id: int, what: str) -> int | None:
+    was = db.before(conn, "expenses", expense_id)
+    if not was["row"] or was["row"]["aircraft_id"] != aircraft_id or what not in ("delete", "end"):
+        return None
+    if what == "delete":
+        conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
+        return db.record_undo(conn, "Cost deleted.", [was])
+    conn.execute("UPDATE expenses SET ended = ? WHERE id = ?", (date.today().isoformat(), expense_id))
+    return db.record_undo(conn, "Monthly cost ended.", [was])
+
+
+def save_details(conn, aircraft_id: int, fields: dict) -> int:
+    was = db.before(conn, "aircraft", aircraft_id)
+    conn.execute(f"UPDATE aircraft SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?", [*fields.values(), aircraft_id])
+    return db.record_undo(conn, "Details saved.", [was])
+
+
+def set_clock(conn, aircraft_id: int, component: str, total: float, meter: str, reading: float, basis=None) -> int:
+    old = conn.execute("SELECT id FROM clocks WHERE aircraft_id = ? AND component = ?", (aircraft_id, component)).fetchone()
+    was = db.before(conn, "clocks", old["id"]) if old else None
+    cid = db.set_clock(conn, aircraft_id, component, total, meter, reading, basis)
+    return db.record_undo(conn, f"{component.capitalize()} time saved.", [was or db.added("clocks", cid)])
+
+
+def answer_ad(conn, aircraft_id: int, notice_id: int, status: str, note=None) -> tuple[int | None, int | None]:
+    """Record whether an AD applies. One that does, and isn't tracked yet, becomes an item with no date."""
+    n = next((x for x in advisories.notices(conn, aircraft_id) if x["id"] == notice_id), None)
+    if n is None:
+        return None, None
+    ops, item_id = [db.before(conn, "ad_notices", notice_id)], None
+    conn.execute("UPDATE ad_notices SET status = ?, note = COALESCE(?, note) WHERE id = ?", (status, note, notice_id))
+    if status == "applies" and not n["item"] and not n["proposed"]:
+        name = f"AD {n['ad_number']}" if n["ad_number"] else n["title"][:80]
+        item_id = db.save_item(conn, {"aircraft_id": aircraft_id, "name": name, "category": "ad", "required": "vfr",
+                                      "reference": f"AD {n['ad_number']}" if n["ad_number"] else n["document"], "notes": n["url"]})
+        ops.append(db.added("items", item_id))
+    return db.record_undo(conn, "AD saved." if not item_id else "AD added to Upkeep. Fill in when it was done.", ops), item_id

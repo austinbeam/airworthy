@@ -14,6 +14,11 @@ The first screen answers "can I go?": whether anything on record blocks a VFR or
 - **Oil consumption**: tach hours per quart from one oil change or annual to the next, and a warning when the engine starts using more.
 - **Forecasts**: hour-based items get an expected month from your past year of flying, and items that land close together are suggested as one shop visit.
 - **Squawks**, including ones that ground the airplane.
+- **Logbooks**: photograph or scan the maintenance logbooks, search every entry, and tie each one to the item, AD or squawk it covers. A sign-off with a photo files the page for you.
+- **Airworthiness directives**: your AD record with the reason each one does or doesn't apply, plus a weekly check of the Federal Register for new ones that mention your airplane, engine or prop.
+- **Total time** on the airframe, engine and prop, carried forward by the tach or Hobbs.
+- **Costs** per flight hour, with receipts, and what to have set aside for the next overhaul.
+- **Shop packet**: one printable page with times, squawks, what's due, AD status and logbook references.
 - **Flights** from ForeFlight, with Hobbs and tach driving every hour-based item.
 - **Reminders** once a day by email and/or Home Assistant, only when something is due soon, overdue or has changed (plus a Monday repeat).
 
@@ -29,7 +34,27 @@ docker compose up -d    # pulls ghcr.io/austinbeam/airworthy; use `build: .` in 
 
 Open `http://<server>:1200`, add the airplane with its current Hobbs and tach, then fill in when each item was last done.
 
-Data lives in `./data/tracker.db` (SQLite). Back up that one file.
+Data lives in `./data`: `tracker.db` (SQLite) and `files/` (scans and photos).
+
+### Backups
+
+A copy of the database is made every night in `./data/backups`: 14 days, plus one a month for a year. That protects against mistakes, not a failed disk, so point it at another drive or a network share by adding to `docker-compose.yml`:
+
+```yaml
+    environment:
+      BACKUP_DIR: /backups
+    volumes:
+      - ./data:/data
+      - /path/on/another/drive:/backups
+```
+
+Scans are copied there too. **More > Backups** shows when the last one ran, and downloads everything as one zip with restore steps. To restore a nightly copy: stop airworthy, delete `tracker.db-wal` and `tracker.db-shm`, replace `tracker.db` with the copy, and start it again.
+
+## Logbooks
+
+**Logbook > Add pages** takes a PDF, or several photos at once (they become one file in the order chosen). HEIC photos aren't supported, so set the phone's camera to JPEG. Then either type entries in from each page, or ask Claude, through the connector below, to "read the next logbook page". It types in each entry, links it to the items it covers, and flags anything hard to read for you to check. Linking an entry never changes a due date by itself; when an entry is newer than the last sign-off, the app offers to use it.
+
+A finished set can be loaded in one go: upload a `.zip` holding the scans and a `logbook.json` (format in `app/logbook.py`). Loading it twice adds nothing.
 
 ## Getting flights in from ForeFlight
 
@@ -70,7 +95,7 @@ Reminders keep Flight Circle's exact due dates and hours until you sign them off
 
 airworthy has an MCP endpoint at `/mcp`, so Claude can read status and make entries from any chat, including on your phone: "what's coming due?", "sign off the oil change at 3958.4", "log a VOR check at the VOT, +2°", "new squawk: nav light out". The same connector lets a scheduled Claude task copy new ForeFlight logbook entries in (tool `import_foreflight_entries`).
 
-Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `recent_flights`, `undo_last`, `import_foreflight_entries`.
+Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `recent_flights`, `search_logbook`, `next_unread_page`, `add_logbook_entries`, `list_ads`, `answer_ad`, `log_expense`, `undo_last`, `import_foreflight_entries`.
 
 Set up:
 

@@ -15,13 +15,13 @@
 {% if ac %}
 {% set home = '/a/' ~ ac.tail %}
 {% set here = request.url.path %}
-{% macro tab_link(key, href, label, path) %}<a href="{{ href }}"{% if tab == key %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="{{ path }}"/></svg>{{ label }}</a>{% endmacro %}
+{% macro tab_link(key, href, label, path) %}<a href="{{ href }}"{% if tab == key %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="{{ path }}"/></svg>{{ label }}</a>{% endmacro %}
 <nav aria-label="Main"><div>
 {{ tab_link('today', home, 'Today', 'M3 12l9-8 9 8v9h-6v-6H9v6H3z') }}
 {{ tab_link('upkeep', home ~ '/items', 'Upkeep', 'M14 6a5 5 0 0 1 6-3l-3 3 1 2 2 1 3-3a5 5 0 0 1-7 6L7 21l-4-4 9-9z') }}
 <button id="add" type="button" data-sheet="add" aria-label="Log something"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
-{{ tab_link('flights', home ~ '/flights', 'Flights', 'M12 2l2 7 8 5v2l-8-2-1 5 3 2v1l-4-1-4 1v-1l3-2-1-5-8 2v-2l8-5z') }}
-{{ tab_link('oil', home ~ '/oil', 'Oil', 'M12 2s7 8 7 13a7 7 0 0 1-14 0c0-5 7-13 7-13z') }}
+{{ tab_link('logbook', home ~ '/logbook', 'Logbook', 'M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z') }}
+{{ tab_link('more', home ~ '/more', 'More', 'M5 12h.01M12 12h.01M19 12h.01M5 6h.01M12 6h.01M19 6h.01M5 18h.01M12 18h.01M19 18h.01') }}
 </div></nav>
 
 {% macro sheet(id, title, sub) %}<dialog id="sheet-{{ id }}" aria-labelledby="t-{{ id }}"><div class="hd"><h2 id="t-{{ id }}">{{ title }}</h2><button type="button" class="btn" data-close>Close</button></div><p class="mut s" data-sub>{{ sub }}</p>{{ caller() }}</dialog>{% endmacro %}
@@ -33,18 +33,21 @@
 <button type="button" data-sheet="vor"><b>VOR check</b><span class="s mut">Checks the limits for you</span></button>
 <button type="button" data-sheet="oil"><b>Oil added</b><span class="s mut">Updates the trend</span></button>
 <button type="button" data-sheet="squawk"><b>Squawk</b><span class="s mut">Note a problem or ground the airplane</span></button>
+<button type="button" data-sheet="upload"><b>Logbook page or document</b><span class="s mut">Take a photo or choose a PDF</span></button>
+<button type="button" data-href="{{ home }}/costs#new-cost"><b>Cost</b><span class="s mut">Fuel, shop bills, hangar</span></button>
 </div>{% endcall %}
 
 {% call sheet('pick', 'Sign off maintenance', 'Pick what was done.') %}<div class="pick">
 {% for v in s.views %}<button type="button" {{ m.sign_attrs(v) }}><b>{{ v.item.name }}</b><span class="s {{ m.kind[v.status] }}">{{ v.text }}</span></button>{% endfor %}
 </div>{% endcall %}
 
-{% call sheet('sign', 'Sign off', '') %}<form method="post" data-action="{{ home }}/items/{id}/signoff">{{ next_field }}
+{% call sheet('sign', 'Sign off', '') %}<form method="post" data-action="{{ home }}/items/{id}/signoff" enctype="multipart/form-data">{{ next_field }}
 <div class="pair">{{ day_field('done_date') }}<label><span data-meter-label>Tach</span><input name="done_hours" inputmode="decimal" pattern="[0-9.]*" data-tach="{{ s.hours.tach if s.hours.tach is not none else '' }}" data-hobbs="{{ s.hours.hobbs if s.hours.hobbs is not none else '' }}"></label></div>
 <label data-next="hours" hidden>Next due at<input name="next_due_hours" inputmode="decimal" pattern="[0-9.]*"></label>
 <label data-next="date" hidden>Next due date<input type="date" name="next_due_date"></label>
 <label>Done by<input name="by_whom" placeholder="Name or certificate"></label>
 <label>Notes<input name="notes"></label>
+<label>Photo of the logbook entry<input type="file" name="photo" accept="image/*,application/pdf" multiple></label>
 <button class="btn pri">Sign off</button></form>{% endcall %}
 
 {% call sheet('vor', 'VOR check', 'The app checks your limits as you type.') %}<form method="post" action="{{ home }}/vor" data-vor>{{ next_field }}
@@ -60,13 +63,20 @@
 <label>Tach<input name="hours" inputmode="decimal" pattern="[0-9.]*" value="{{ s.hours.tach if s.hours.tach is not none else '' }}"></label>
 <button class="btn pri">Save oil</button></form>{% endcall %}
 
-{% call sheet('squawk', 'New squawk', 'What did you notice?') %}<form method="post" action="{{ home }}/squawks">{{ next_field }}
+{% call sheet('squawk', 'New squawk', 'What did you notice?') %}<form method="post" action="{{ home }}/squawks" enctype="multipart/form-data">{{ next_field }}
 <label>Problem<input name="title" placeholder="Left nav light out" required></label><label>Details<input name="detail"></label>
 <fieldset><legend>Can it fly?</legend><div class="seg"><label><input type="radio" name="grounding" value="" checked>Yes, note it</label><label><input type="radio" name="grounding" value="1">No, ground it</label></div></fieldset>
+<label>Photo<input type="file" name="photo" accept="image/*,application/pdf" multiple></label>
 <button class="btn pri">Save squawk</button></form>{% endcall %}
 
 {% call sheet('close', 'Close squawk', '') %}<form method="post" data-action="{{ home }}/squawks/{id}/close">{{ next_field }}
 {{ day_field('closed') }}<label>What fixed it<input name="resolution"></label><button class="btn pri">Mark fixed</button></form>{% endcall %}
+
+{% call sheet('upload', 'Add to the logbook', 'Several photos together become one file, in the order chosen.') %}<form method="post" action="{{ home }}/files" enctype="multipart/form-data">
+<label>Photos or PDF<input type="file" name="file" accept="image/*,application/pdf,.zip" multiple required></label>
+<div class="pair"><label>Kind<select name="kind"><option value="logbook">Logbook pages</option><option value="document">Document</option><option value="photo">Photo</option></select></label>
+<label>Logbook<select name="book">{% for k, t in books.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select></label></div>
+<label>Name<input name="title" placeholder="2026 annual"></label><button class="btn pri">Upload</button></form>{% endcall %}
 
 {% if toast %}<div id="toast" role="status"><span>{{ toast }}</span>{% if undo_id %}<form method="post" action="{{ home }}/undo/{{ undo_id }}">{{ next_field }}<button>Undo</button></form>{% endif %}</div>{% endif %}
 <script src="/static/app.js?v={{ ASSET_VERSION }}" defer></script>

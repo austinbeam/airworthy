@@ -40,7 +40,12 @@ def _migrate(conn):
                      "OR reference LIKE '14 CFR 91.207%' OR reference LIKE '14 CFR 91.413%' "
                      "OR reference LIKE '14 CFR 47.40%'")
         conn.execute("UPDATE items SET required = 'ifr' WHERE reference LIKE '14 CFR 91.411%'")
-        conn.commit()
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(aircraft)")}
+    for col, kind in (("serial", "TEXT"), ("propeller", "TEXT"), ("ad_terms", "TEXT"),
+                      ("overhaul_cost", "REAL"), ("overhaul_hours", "REAL")):
+        if col not in have:
+            conn.execute(f"ALTER TABLE aircraft ADD COLUMN {col} {kind}")
+    conn.commit()
 
 
 # Starting set of items for a US Part 91 single-engine piston. Every one can be
@@ -257,6 +262,27 @@ def oil_summary(conn, aircraft_id: int, today: date) -> dict:
     return out
 
 
+def clocks(conn, aircraft_id: int) -> dict[str, dict]:
+    """Total time now for each component that has one set."""
+    now = current_hours(conn, aircraft_id)
+    out = {}
+    for r in conn.execute("SELECT * FROM clocks WHERE aircraft_id = ?", (aircraft_id,)):
+        reading = now[r["meter"]]
+        # A reading below the starting point means the meter was replaced or reset.
+        good = reading is not None and reading >= r["meter_reading"] - 0.05
+        out[r["component"]] = {**dict(r), "now": round(r["total"] + reading - r["meter_reading"], 1) if good else r["total"],
+                               "stale": not good}
+    return out
+
+
+def set_clock(conn, aircraft_id: int, component: str, total: float, meter: str, reading: float, basis=None) -> int:
+    conn.execute("INSERT INTO clocks (aircraft_id, component, total, meter, meter_reading, basis) VALUES (?,?,?,?,?,?) "
+                 "ON CONFLICT (aircraft_id, component) DO UPDATE SET total = excluded.total, meter = excluded.meter, "
+                 "meter_reading = excluded.meter_reading, basis = excluded.basis",
+                 (aircraft_id, component, total, meter, reading, basis))
+    return conn.execute("SELECT id FROM clocks WHERE aircraft_id = ? AND component = ?", (aircraft_id, component)).fetchone()["id"]
+
+
 def status_summary(conn, aircraft_id: int, today: date | None = None) -> dict:
     """Everything the dashboard, API and notifier need about one aircraft."""
     today = today or date.today()
@@ -278,6 +304,7 @@ def status_summary(conn, aircraft_id: int, today: date | None = None) -> dict:
         "vfr": insights.flight_check("vfr", views, vor, open_sq, today),
         "ifr": insights.flight_check("ifr", views, vor, open_sq, today),
         "hours": current_hours(conn, aircraft_id),
+        "clocks": clocks(conn, aircraft_id),
         "due_items": items,
         "vor": vor,
         "last_vor": v,
@@ -300,7 +327,8 @@ def set_setting(conn, key, value):
 
 # --- undo ------------------------------------------------------------------
 
-UNDO_TABLES = ("items", "item_log", "vor_checks", "squawks", "oil_adds", "flights")
+UNDO_TABLES = ("items", "item_log", "vor_checks", "squawks", "oil_adds", "flights", "files", "log_entries",
+               "links", "expenses", "clocks", "aircraft", "ad_notices")
 UNDO_KEEP = 50
 
 

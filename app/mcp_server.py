@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from datetime import date
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from . import actions, db, due, foreflight
+from . import actions, advisories, costs, db, due, foreflight, library, logbook
 
 mcp = MCPServer(
     name="airworthy",
@@ -17,6 +17,8 @@ mcp = MCPServer(
         "airworthy tracks one owner's aircraft: maintenance items due by date and tach/Hobbs hours, "
         "sign-offs, VOR checks (14 CFR 91.171), oil consumption, squawks and flights. "
         "Call get_status first. Maintenance hours are tach unless an item says hobbs. "
+        "Maintenance logbooks are scanned pages plus typed-in entries: search_logbook answers history questions, and "
+        "next_unread_page with add_logbook_entries types in new scans. "
         "Confirm with the user before signing off an item or closing a squawk, and never invent meter readings."
     ),
 )
@@ -74,6 +76,7 @@ def get_status(tail: str | None = None) -> dict:
     return {
         "tail": ac["tail"], "vfr": {"status": s["vfr"].status, "text": s["vfr"].text},
         "ifr": {"status": s["ifr"].status, "text": s["ifr"].text}, "tach_hours_per_month": s["pace"],
+        "total_time": {k: {"hours": v["now"], "basis": v["basis"], "stale": v["stale"]} for k, v in s["clocks"].items()},
         "overall": s["worst"], "hours": s["hours"],
         "items": [{**_due_dict(v.item, v.due), "required": v.item["required"], "summary": v.text,
                    "expected": v.lands and v.lands.isoformat()} for v in s["views"]],
@@ -197,3 +200,94 @@ def http_app(allowed_hosts: list[str] | None = None):
                                          allowed_hosts=allowed_hosts or [], allowed_origins=[])
     return mcp.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True,
                                    transport_security=security)
+
+
+# --- logbook ---------------------------------------------------------------
+
+def _entry_dict(e):
+    return {"id": e["id"], "book": e["book"], "date": e["date"], "tach": e["tach"], "total_time": e["total_time"], "text": e["text"],
+            "signed_by": e["signed_by"], "check_note": e["check_note"], "file_id": e["file_id"], "page": e["page"],
+            "items": [i["name"] for i in e["items"]]}
+
+
+@mcp.tool()
+def search_logbook(words: str = "", book: str = "", tail: str | None = None, limit: int = 30) -> list[dict]:
+    """Find maintenance logbook entries containing every word, newest first. book: airframe, engine, propeller or avionics."""
+    return [_entry_dict(e) for e in logbook.search(_c(), _ac(tail)["id"], words, book, min(limit, 200))]
+
+
+@mcp.tool()
+def next_unread_page(tail: str | None = None) -> list:
+    """The next scanned logbook page nobody has typed in, as an image, with the item names it could be linked to."""
+    ac = _ac(tail)
+    waiting = logbook.unread(_c(), ac["id"])
+    if not waiting:
+        return ["Every logbook page has been read."]
+    f, pages = waiting[0]
+    names = [r["name"] for r in _c().execute("SELECT name FROM items WHERE aircraft_id = ? AND active = 1", (ac["id"],))]
+    note = (f"File {f['id']} ({f['title']}, {f['book'] or 'airframe'} logbook), page {pages[0]} of {f['pages']}. "
+            f"{sum(len(p) for _, p in waiting)} pages left. Type in each entry with add_logbook_entries, exactly as written. Use "
+            f"check_note for anything you can't read with confidence, and never guess a date or a time. Items: {names}")
+    return [note, Image(data=library.page_image(f, pages[0], 1600).read_bytes(), format="jpeg")]
+
+
+@mcp.tool()
+def add_logbook_entries(entries: list[dict], file_id: int | None = None, page: int | None = None, tail: str | None = None) -> dict:
+    """Save entries typed in from a logbook page and mark the page as read. Pass an empty list for a page with none.
+
+    Each entry: text (required), date (YYYY-MM-DD), tach, total_time, signed_by, book, check_note (what was hard to read),
+    items (names of the maintenance items it backs up). This never changes a due date; use sign_off_item for that.
+    """
+    ac = _ac(tail)
+    f = None
+    if file_id:
+        f = _c().execute("SELECT * FROM files WHERE id = ? AND aircraft_id = ?", (file_id, ac["id"])).fetchone()
+        if f is None or not page or not 1 <= page <= f["pages"]:
+            raise ValueError("No such file or page")
+    ready = []
+    for e in entries:
+        if not (e.get("text") or "").strip():
+            raise ValueError("Every entry needs text")
+        book = e.get("book") or (f and f["book"]) or "airframe"
+        if book not in library.BOOKS:
+            raise ValueError(f"book must be one of {list(library.BOOKS)}")
+        fields = {**e, "date": date.fromisoformat(e["date"]).isoformat() if e.get("date") else None, "book": book,
+                  "file_id": file_id, "page": page}
+        ready.append((fields, [_item(ac, n)["id"] for n in e["items"]] if "items" in e else None))
+    ids = [actions.save_entry(_c(), ac["id"], fields, None, items)[1] for fields, items in ready]
+    if f:
+        logbook.mark_read(_c(), file_id, page)
+        _c().commit()
+    return {"entry_ids": ids, "pages_left": sum(len(p) for _, p in logbook.unread(_c(), ac["id"]))}
+
+
+# --- costs and ADs ---------------------------------------------------------
+
+@mcp.tool()
+def log_expense(category: str, amount: float, expense_date: str | None = None, vendor: str | None = None, notes: str | None = None,
+                monthly: bool = False, tail: str | None = None) -> dict:
+    """Record a cost. category: fuel, maintenance, hangar, insurance, subscriptions, other or upgrade. monthly repeats it."""
+    if category not in costs.CATEGORIES:
+        raise ValueError(f"category must be one of {list(costs.CATEGORIES)}")
+    day = date.fromisoformat(expense_date).isoformat() if expense_date else date.today().isoformat()
+    actions.add_expense(_c(), _ac(tail)["id"], day, category, amount, vendor, notes, monthly)
+    return {"saved": True}
+
+
+@mcp.tool()
+def list_ads(status: str = "new", tail: str | None = None) -> list[dict]:
+    """Airworthiness directives by status: new, earlier (not reviewed), applies, done, not_applicable, superseded, or all."""
+    return [{k: n[k] for k in ("id", "ad_number", "title", "abstract", "url", "published", "status", "note")}
+            | {"proposed": bool(n["proposed"]), "tracked_by": n["item"] and n["item"]["name"]}
+            for n in advisories.notices(_c(), _ac(tail)["id"]) if status in ("all", n["status"])]
+
+
+@mcp.tool()
+def answer_ad(ad_id: int, status: str, note: str | None = None, tail: str | None = None) -> dict:
+    """Record whether an AD applies: applies, done, not_applicable or superseded, with the reason in note.
+
+    Read the AD's own applicability (model, serial numbers, installed parts) and confirm with the user first."""
+    if status not in advisories.STATUSES:
+        raise ValueError(f"status must be one of {list(advisories.STATUSES)}")
+    _, item_id = actions.answer_ad(_c(), _ac(tail)["id"], ad_id, status, note)
+    return {"saved": True, "new_item_id": item_id}

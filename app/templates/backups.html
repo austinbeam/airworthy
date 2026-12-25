@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}<div class="w page"><section><h1>Backups</h1>
+{% if error %}<p class="note overdue" role="alert">The last backup failed, {{ error }}</p>{% endif %}
+<p style="margin-top:12px">{% if day %}Last backup {{ show(day) }}. {% endif %}A copy is made every night. The last 14 days and one a month for a year are kept in <code>{{ where or 'the data folder' }}</code>.</p>
+{% if not separate %}<p class="note">These copies sit beside the app, so a failed disk would take both. Point <code>BACKUP_DIR</code> at another drive or a network share, or download a copy now and then.</p>{% endif %}
+<p style="margin-top:20px"><a class="btn" href="/a/{{ ac.tail }}/backups/download">Download everything</a></p><p class="s mut" style="margin-top:8px">One zip with the records, scans and documents for every aircraft here, plus steps to restore it.</p></section></div>{% endblock %}

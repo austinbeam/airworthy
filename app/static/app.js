@@ -49,7 +49,8 @@
     if (!b) { if (e.target.matches('dialog')) e.target.close(); return; }
     if (b.dataset.sheet) openSheet(b);
     else if ('close' in b.dataset) b.closest('dialog').close();
-    else if (b.dataset.href) location.href = b.dataset.href;
+    else if (b.dataset.href) { document.querySelectorAll('dialog[open]').forEach(o => o.close()); location.href = b.dataset.href; }
+    else if ('print' in b.dataset) print();
     else if ('filter' in b.dataset) {
       const f = b.dataset.filter;
       document.querySelectorAll('[data-filter]').forEach(x => x.setAttribute('aria-pressed', x === b));

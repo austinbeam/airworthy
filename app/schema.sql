@@ -122,3 +122,93 @@ CREATE TABLE IF NOT EXISTS undo (
     ops         TEXT NOT NULL,
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Uploaded scans, photos and documents. The bytes live in <data>/files, named by hash.
+CREATE TABLE IF NOT EXISTS files (
+    id           INTEGER PRIMARY KEY,
+    aircraft_id  INTEGER NOT NULL REFERENCES aircraft(id),
+    kind         TEXT NOT NULL DEFAULT 'logbook',  -- logbook | document | photo
+    book         TEXT,                             -- airframe | engine | propeller | avionics, for logbooks
+    title        TEXT NOT NULL,
+    sha256       TEXT NOT NULL,
+    mime         TEXT NOT NULL,
+    pages        INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Logbook pages whose entries have all been typed in (or that have none).
+CREATE TABLE IF NOT EXISTS pages_read (
+    file_id  INTEGER NOT NULL,
+    page     INTEGER NOT NULL,
+    PRIMARY KEY (file_id, page)
+);
+
+-- What the maintenance logbooks say, one row per entry.
+CREATE TABLE IF NOT EXISTS log_entries (
+    id           INTEGER PRIMARY KEY,
+    aircraft_id  INTEGER NOT NULL REFERENCES aircraft(id),
+    book         TEXT NOT NULL DEFAULT 'airframe',
+    date         TEXT,
+    tach         REAL,
+    total_time   REAL,
+    text         TEXT NOT NULL,
+    signed_by    TEXT,
+    check_note   TEXT,                             -- what was hard to read, until someone confirms it
+    file_id      INTEGER,
+    page         INTEGER,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS log_entries_by_date ON log_entries(aircraft_id, date);
+
+-- Ties a logbook entry or a file to the item, squawk, expense or AD it backs up.
+CREATE TABLE IF NOT EXISTS links (
+    id         INTEGER PRIMARY KEY,
+    source     TEXT NOT NULL,   -- entry | file
+    source_id  INTEGER NOT NULL,
+    target     TEXT NOT NULL,   -- item | squawk | expense | ad
+    target_id  INTEGER NOT NULL,
+    UNIQUE (source, source_id, target, target_id)
+);
+
+-- Running total time for the airframe, engine and prop, carried forward by a meter.
+CREATE TABLE IF NOT EXISTS clocks (
+    id             INTEGER PRIMARY KEY,
+    aircraft_id    INTEGER NOT NULL REFERENCES aircraft(id),
+    component      TEXT NOT NULL,   -- airframe | engine | propeller
+    total          REAL NOT NULL,   -- total time when the meter read meter_reading
+    meter          TEXT NOT NULL,
+    meter_reading  REAL NOT NULL,
+    basis          TEXT,            -- "since new", "since overhaul"
+    UNIQUE (aircraft_id, component)
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+    id           INTEGER PRIMARY KEY,
+    aircraft_id  INTEGER NOT NULL REFERENCES aircraft(id),
+    date         TEXT NOT NULL,
+    category     TEXT NOT NULL,
+    amount       REAL NOT NULL,
+    vendor       TEXT,
+    notes        TEXT,
+    monthly      INTEGER NOT NULL DEFAULT 0,  -- 1 = repeats every month until ended
+    ended        TEXT
+);
+
+-- Airworthiness directives: from the aircraft's AD record, and found in the Federal Register.
+CREATE TABLE IF NOT EXISTS ad_notices (
+    id            INTEGER PRIMARY KEY,
+    aircraft_id   INTEGER NOT NULL REFERENCES aircraft(id),
+    document      TEXT NOT NULL,             -- Federal Register document number, or 'ad:<number>'
+    ad_number     TEXT,
+    title         TEXT NOT NULL,
+    abstract      TEXT,
+    url           TEXT,
+    published     TEXT NOT NULL,
+    proposed      INTEGER NOT NULL DEFAULT 0,
+    term          TEXT,
+    status        TEXT NOT NULL DEFAULT 'new',  -- new | earlier | applies | done | not_applicable | superseded
+    note          TEXT,                      -- how it was complied with, or why it doesn't apply
+    file_id       INTEGER,                   -- the page of the AD record that says so
+    page          INTEGER,
+    UNIQUE (aircraft_id, document)
+);

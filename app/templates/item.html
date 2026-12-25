@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "macros.html" as m %}
 {% block content %}
 {% macro val(k, d='') %}{{ it[k] if it and it[k] is not none else d }}{% endmacro %}
 {% macro num(label, k, d='') %}<label>{{ label }}<input name="{{ k }}" value="{{ val(k, d) }}" inputmode="decimal" pattern="[0-9.]*"></label>{% endmacro %}
@@ -15,4 +15,7 @@
 <h2>Remind me</h2><div class="pair">{{ num('Days before', 'warn_days', 30) }}{{ num('Hours before', 'warn_hours', 10) }}</div>
 <label>Notes<textarea name="notes" rows="3">{{ val('notes') }}</textarea></label>
 {{ choice('Show it', 'active', [(1,'Yes'),(0,'No, hide it')], 1) }}<button class="btn pri">Save item</button></form></section>
-{% if log %}<section><h2>History</h2>{% for h in log %}<div class="row"><div><h3>{{ show(h.done_date) }}{% if h.done_hours is not none %}, at {{ '%.1f'|format(h.done_hours) }}{% endif %}</h3><p>{{ [h.by_whom, h.notes]|select|join(', ') }}</p></div></div>{% endfor %}</section>{% endif %}</div>{% endblock %}
+{% if it %}<section><h2>In the logbook</h2>{% for e in entries %}{{ m.entry_row(e, ac.tail, show, books) }}{% else %}<p class="mut">No logbook entry is linked yet.</p>{% endfor %}
+{% for f in files %}{{ m.file_row(f, ac.tail, books) }}{% endfor %}
+{% if choices %}<form method="post" action="/a/{{ ac.tail }}/items/{{ it.id }}/link"><label>Link an entry<select name="entry">{% for e in choices %}<option value="{{ e.id }}">{{ e.date or 'No date' }} {{ books[e.book] }}: {{ e.text|truncate(60) }}</option>{% endfor %}</select></label><button class="btn">Link it</button></form>{% endif %}</section>{% endif %}
+{% if log %}<section><h2>Sign-offs</h2>{% for h in log %}<div class="row"><div><h3>{{ show(h.done_date) }}{% if h.done_hours is not none %}, at {{ '%.1f'|format(h.done_hours) }}{% endif %}</h3><p>{{ [h.by_whom, h.notes]|select|join(', ') }}</p></div></div>{% endfor %}</section>{% endif %}</div>{% endblock %}

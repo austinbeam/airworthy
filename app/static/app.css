@@ -55,3 +55,17 @@ dialog form:first-child{margin-top:0}[hidden]{display:none!important}
 #toast form{display:block;margin:0}
 @media(max-width:380px){.ch{gap:6px}.ch span,.ch b{font-size:13px}}
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:0}}}
+
+/* Logbook, scans and the shop packet */
+.ent{grid-template-columns:84px 1fr;color:inherit;text-decoration:none;align-items:start}.ent img,.ent .ph{width:84px;height:64px;object-fit:cover;object-position:top;border-radius:8px;background:var(--soft);border:1px solid var(--line)}
+.ent .tx,.tx{color:var(--ink)!important;overflow-wrap:anywhere;white-space:pre-line}.lnk{color:inherit;text-decoration:none}.lnk svg{color:var(--mut)}
+.tag{display:inline-block;font-size:13px;background:var(--soft);color:var(--link);border-radius:8px;padding:3px 9px;margin:6px 6px 0 0;text-decoration:none}
+.find{grid-template-columns:1fr auto}nav.chips{position:static;background:none;border:0;padding:0;z-index:0}nav.chips a{display:inline-flex;align-items:center;min-height:44px;border:1px solid var(--line);border-radius:22px;padding:0 16px;font-size:16px;color:var(--ink)}nav.chips a[aria-current]{background:var(--ink);color:var(--bg);font-weight:400}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;margin-top:20px}.thumbs a{color:inherit;text-decoration:none;font-size:14px}.thumbs img{width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--soft);border:1px solid var(--line);border-radius:10px;display:block;margin-bottom:4px}
+.scan{display:block;margin-top:14px}.scan img{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+input[type=file]{font-size:15px}details .row:last-child{border-bottom:0}.clock summary{padding:10px 0;color:var(--ink)}details.note{border:0}
+.packet table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.packet th,.packet td{text-align:left;vertical-align:top;padding:7px 10px 7px 0;border-bottom:1px solid var(--line)}.packet h2{margin-top:26px}.packet p{margin-top:6px}
+@media(max-width:700px){.packet section{overflow-x:auto}.packet table{font-size:13px}}
+@media(min-width:760px){.wide1{grid-template-columns:3fr 2fr}}
+@media print{:root{color-scheme:light}body{padding:0;font-size:11pt}body>nav,.noprint,dialog,#toast{display:none!important}.packet table{font-size:9pt}.packet tr{break-inside:avoid}a{color:inherit;text-decoration:none}}
+html{scroll-padding-bottom:110px}

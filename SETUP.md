@@ -79,9 +79,15 @@ Flights in other aircraft in your logbook (rentals, clubs) are skipped automatic
 - **Home Assistant** sensor and push reminders: see the README.
 - **Email reminders**: fill in the SMTP_ settings in `.env`. Reminders go out once a day, only when something is due soon, overdue or has changed.
 
+## 6. Add your logbooks
+
+1. Tap **+ > Logbook page or document** and choose a scan, or photos of the pages.
+2. Open **More > Aircraft and total times** and fill in the models, serial number and total times. That also sets which new ADs to watch for.
+3. From then on, add a photo of the logbook entry when you sign something off, and the page is filed for you.
+
 ## Backups
 
-Everything is in `data/tracker.db`. Copy that one file somewhere safe regularly.
+A copy is made every night in `data/backups`. Point it at another drive too: see Backups in the README. **More > Backups** downloads everything as one zip.
 
 ## Updating
 

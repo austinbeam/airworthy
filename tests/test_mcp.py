@@ -3,6 +3,7 @@ import os
 
 os.environ.setdefault("TRACKER_DB", ":memory:")
 os.environ["NOTIFY_DISABLED"] = "1"
+os.environ["HOUSEKEEPING_DISABLED"] = "1"
 os.environ["API_TOKEN"] = "t"
 os.environ["MCP_URL_SECRET"] = "s" * 32
 

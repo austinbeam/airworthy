@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "macros.html" as m %}
 {% block content %}
 {% macro check(label, c) %}<button type="button" {% if c.vor %}data-sheet="vor"{% elif c.item_id %}{{ m.sign_attrs(s.views|selectattr('item.id','equalto',c.item_id)|first) }}{% else %}data-href="/a/{{ ac.tail }}/items"{% endif %}><b>{{ m.mark(c.status) }}{{ label }}</b><span>{{ c.text }}</span></button>{% endmacro %}
-<div class="hero"><div class="w"><div class="top"><a href="/aircraft"><b>{{ ac.tail }}</b></a>{% if s.hours.hobbs is not none %}<span class="s">Hobbs {{ '{:,.1f}'.format(s.hours.hobbs) }}</span>{% endif %}</div>
+<div class="hero"><div class="w"><div class="top"><a href="/aircraft"><b>{{ ac.tail }}</b></a><span class="s">{% if s.clocks.airframe and not s.clocks.airframe.stale %}Airframe {{ '{:,.1f}'.format(s.clocks.airframe.now) }}{% elif s.hours.hobbs is not none %}Hobbs {{ '{:,.1f}'.format(s.hours.hobbs) }}{% endif %}</span></div>
 <h1>{{ headline }}</h1><div class="go">{{ check('VFR', s.vfr) }}{{ check('IFR', s.ifr) }}</div>
 <p class="s">From your records. The airworthiness call is yours.</p>{% if not tape %}<p class="s" style="padding:14px 0 22px">Import a flight with tach times to see what's coming up by hours.</p>{% endif %}</div>
 {% if tape %}<div class="tape" tabindex="0" role="group" aria-label="Tach tape with upcoming maintenance"><div style="width:{{ tape.width }}px">

@@ -2,6 +2,7 @@ import os
 
 os.environ["TRACKER_DB"] = ":memory:"
 os.environ["NOTIFY_DISABLED"] = "1"
+os.environ["HOUSEKEEPING_DISABLED"] = "1"
 os.environ["API_TOKEN"] = "t"
 
 from fastapi.testclient import TestClient  # noqa: E402

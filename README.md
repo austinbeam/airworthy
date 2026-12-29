@@ -19,7 +19,7 @@ The first screen answers "can I go?": whether anything on record blocks a VFR or
 - **Total time** on the airframe, engine and prop, carried forward by the tach or Hobbs.
 - **Costs** per flight hour, with receipts, and what to have set aside for the next overhaul.
 - **Shop packet**: one printable page with times, squawks, what's due, AD status and logbook references.
-- **Flights** from ForeFlight, with Hobbs and tach driving every hour-based item.
+- **Flights and flight log** from ForeFlight, kept apart as they are there: Flights are plans, and the flight log is what was flown. Only the log counts, with its Hobbs and tach driving every hour-based item.
 - **Reminders** once a day by email and/or Home Assistant, only when something is due soon, overdue or has changed (plus a Monday repeat).
 
 ## Run it
@@ -65,7 +65,7 @@ A finished set can be loaded in one go: upload a `.zip` holding the scans and a 
 
 ### Import a CSV
 
-ForeFlight on the web: Logbook, then export as CSV. Upload it from **Flights > Import a logbook file**. Re-importing is safe because flights are matched and updated, never duplicated. Flights in other aircraft (rentals, club planes) are skipped.
+ForeFlight on the web: Logbook, then export as CSV. Upload it from **More > Flight log > Import a logbook file**. Re-importing is safe because flights are matched and updated, never duplicated. Flights in other aircraft (rentals, club planes) are skipped.
 
 ### Automatic sync
 
@@ -75,9 +75,11 @@ ForeFlight has no public API, so the automatic sync is a scheduled Claude task t
 
 It brings over new logbook entries and every upcoming flight plan. Plans you change or delete in ForeFlight change or disappear here too.
 
+Edits to logbook entries from the 90 days before the last sync come across too, including corrected readings and cleared fields. Readings you entered here stay unless you change them in ForeFlight. If you delete an entry, or move it to another aircraft, the flight isn't removed: the airplane may still have flown it. The first page asks you to keep it or remove it, and its hours count until you do.
+
 **Tach and Hobbs.** The connector doesn't return ForeFlight's Hobbs and tach fields, so type the readings in the entry's remarks, for example `Tach 1503.2, Hobbs 2003.7, oil 1 qt`. If a flight comes over without a tach reading, the first page and the daily reminder ask for it, because hour-based items can't count that flight yet. Enter it with **+ > Tach or Hobbs reading**. Importing the CSV fills in the real fields.
 
-Any other tool can post the same data with `Authorization: Bearer $API_TOKEN`: `POST /api/foreflight/entries` (`{"entries": [...]}`), `POST /api/foreflight/planned` (`{"flights": [...], "complete_from": "2026-12-01T00:00:00Z"}`), or a CSV body to `/api/foreflight/csv`.
+Any other tool can post the same data with `Authorization: Bearer $API_TOKEN`: `POST /api/foreflight/entries` (`{"entries": [...]}`, plus `"complete_from": "2026-12-01"` if that's every entry since then), `POST /api/foreflight/planned` (`{"flights": [...], "complete_from": "2026-12-01T00:00:00Z"}`), or a CSV body to `/api/foreflight/csv`.
 
 ## Calendar
 

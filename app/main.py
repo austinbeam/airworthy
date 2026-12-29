@@ -261,7 +261,7 @@ def today_page(request: Request, tail: str):
     return page(request, "today.html", ac, s=s, tab="today",
                 headline=insights.headline(s["vfr"], s["ifr"]),
                 tape=insights.tape(s["views"], s["hours"]["tach"]),
-                visit=insights.shop_visit(s["views"], date.today()), planned=plans.upcoming(conn(), ac)[:3])
+                visit=insights.shop_visit(s["views"], date.today()), gone=len(db.gone_flights(conn(), ac["id"])), planned=plans.upcoming(conn(), ac)[:3])
 
 
 @app.get("/a/{tail}/items", response_class=HTMLResponse)
@@ -333,7 +333,15 @@ def sign_off(tail: str, item_id: int, done_date: str = Form(...), done_hours: st
 
 
 @app.get("/a/{tail}/flights", response_class=HTMLResponse)
-def flights_page(request: Request, tail: str, all: int = 0):
+def flights_page(request: Request, tail: str):
+    """Planned flights, which ForeFlight calls Flights. They never count toward hours."""
+    ac = _aircraft_or_404(tail)
+    return page(request, "flights.html", ac, tab="more", planned=plans.upcoming(conn(), ac), synced=db.get_setting(conn(), "foreflight_synced"))
+
+
+@app.get("/a/{tail}/flight-log", response_class=HTMLResponse)
+def flight_log_page(request: Request, tail: str, all: int = 0):
+    """Flown flights, from the ForeFlight logbook."""
     ac = _aircraft_or_404(tail)
     rows = [dict(f) for f in db.flights(conn(), ac["id"], 5000)]
     months = []
@@ -344,7 +352,7 @@ def flights_page(request: Request, tail: str, all: int = 0):
             months.append({"key": f["date"][:7], "label": f"{d:%B %Y}", "flights": [], "hours": 0.0})
         months[-1]["flights"].append(f)
         months[-1]["hours"] += f["total_time"] or 0
-    return page(request, "flights.html", ac, tab="more", months=months if all else months[:6],
+    return page(request, "flight_log.html", ac, tab="more", gone=[f for f in rows if f["gone"] == "ask"], months=months if all else months[:6],
                 more=not all and len(months) > 6, total=len(rows), synced=db.get_setting(conn(), "foreflight_synced"),
                 waiting=conn().execute("SELECT * FROM burns WHERE aircraft_id = ? AND flight_id IS NULL ORDER BY date DESC", (ac["id"],)).fetchall())
 
@@ -356,7 +364,7 @@ def log_meters(tail: str, date_: str = Form(..., alias="date"), tach: str = Form
     return back(ac["tail"], next, saved=undo_id)
 
 
-@app.post("/a/{tail}/flights")
+@app.post("/a/{tail}/flight-log")
 def add_flight(tail: str, date_: str = Form(..., alias="date"), route_from: str = Form(""), route_to: str = Form(""),
                total_time: str = Form(""), hobbs_start: str = Form(""), hobbs_end: str = Form(""),
                tach_start: str = Form(""), tach_end: str = Form(""), oil_added_qt: str = Form(""),
@@ -366,13 +374,19 @@ def add_flight(tail: str, date_: str = Form(..., alias="date"), route_from: str 
         date=_day(date_), route_from=_s(route_from), route_to=_s(route_to), total_time=_f(total_time),
         hobbs_start=_f(hobbs_start), hobbs_end=_f(hobbs_end), tach_start=_f(tach_start), tach_end=_f(tach_end),
         oil_added_qt=_f(oil_added_qt), fuel_added_gal=_f(fuel_added_gal), remarks=_s(remarks)))
-    return back(ac["tail"], f"/a/{ac['tail']}/flights", saved=undo_id)
+    return back(ac["tail"], f"/a/{ac['tail']}/flight-log", saved=undo_id)
 
 
-@app.post("/a/{tail}/flights/{fid}/delete")
+@app.post("/a/{tail}/flight-log/{fid}/delete")
 def delete_flight(tail: str, fid: int):
     ac = _aircraft_or_404(tail)
-    return back(ac["tail"], f"/a/{ac['tail']}/flights", saved=actions.delete_flight(conn(), ac["id"], fid))
+    return back(ac["tail"], f"/a/{ac['tail']}/flight-log", saved=actions.delete_flight(conn(), ac["id"], fid))
+
+
+@app.post("/a/{tail}/flight-log/{fid}/keep")
+def keep_flight(tail: str, fid: int):
+    ac = _aircraft_or_404(tail)
+    return back(ac["tail"], f"/a/{ac['tail']}/flight-log", saved=actions.keep_flight(conn(), ac["id"], fid))
 
 
 @app.get("/a/{tail}/vor", response_class=HTMLResponse)
@@ -646,7 +660,7 @@ def more_page(request: Request, tail: str):
     ads = advisories.notices(conn(), ac["id"])
     return page(request, "more.html", ac, tab="more", money=_costs(ac), new_ads=sum(n["status"] == "new" for n in ads),
                 backup_day=backup.latest(), backup_error=db.get_setting(conn(), "backup_error"),
-                last_flight=next(iter(db.flights(conn(), ac["id"], 1)), None))
+                next_flight=next(iter(plans.upcoming(conn(), ac)), None), last_flight=next(iter(db.flights(conn(), ac["id"], 1)), None))
 
 
 def _costs(ac):
@@ -841,7 +855,7 @@ def save_burnplan(f: list[str] = Form(...)):
     if not n["saved"]:
         raise ValueError("None of those flights are in an aircraft kept here.")
     tail = next(b["tail"] for b in burns if db.aircraft_by_tail(conn(), b["tail"]))
-    return RedirectResponse(f"/a/{tail}/flights", 303)
+    return RedirectResponse(f"/a/{tail}/flight-log", 303)
 
 
 # --- JSON API (for the scheduled ForeFlight sync, Home Assistant, burnplan) --
@@ -869,9 +883,12 @@ def api_status():
 
 @app.post("/api/foreflight/entries", dependencies=[Depends(require_token)])
 def api_foreflight_entries(payload: dict):
-    """Body: {"entries": [...]} as returned by the ForeFlight connector's list_logbook_entries."""
+    """Body: {"entries": [...]} as returned by the ForeFlight connector's list_logbook_entries.
+    Add "complete_from": "2026-12-01" if that's every entry since then, to flag flights whose entry is gone."""
     entries = payload.get("entries") or []
     out = db.import_flights(conn(), foreflight.approved(entries))
+    if payload.get("complete_from"):
+        out["no_longer_in_foreflight"] = db.flag_gone(conn(), foreflight.listed(entries), payload["complete_from"])
     db.set_setting(conn(), "foreflight_synced", datetime.now().isoformat(timespec="minutes"))
     plans.match_burns(conn())
     return out

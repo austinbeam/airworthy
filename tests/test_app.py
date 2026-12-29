@@ -19,7 +19,7 @@ def test_end_to_end():
         assert c.get("/", follow_redirects=False).headers["location"] == "/a/N12345"
         r = c.post("/a/N12345/import", files={"file": ("log.csv", CSV, "text/csv")})
         assert "Added 2" in r.text
-        for page in ["", "/items", "/flights", "/oil", "/vor", "/squawks"]:
+        for page in ["", "/items", "/flights", "/flight-log", "/oil", "/vor", "/squawks"]:
             assert c.get(f"/a/N12345{page}").status_code == 200, page
         c.post("/a/N12345/vor", data={"date": "2026-12-01", "method": "VOT", "bearing_error": "2", "signed_by": "AB"})
         c.post("/a/N12345/squawks", data={"opened": "2026-12-01", "title": "Nav light out"})

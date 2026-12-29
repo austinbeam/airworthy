@@ -16,7 +16,7 @@ mcp = MCPServer(
     name="airworthy",
     instructions=(
         "airworthy tracks one owner's aircraft: maintenance items due by date and tach/Hobbs hours, "
-        "sign-offs, VOR checks (14 CFR 91.171), oil consumption, squawks and flights. "
+        "sign-offs, VOR checks (14 CFR 91.171), oil consumption, squawks, planned flights and the log of flown flights. "
         "Call get_status first. Maintenance hours are tach unless an item says hobbs. "
         "Maintenance logbooks are scanned pages plus typed-in entries: search_logbook answers history questions, and "
         "next_unread_page with add_logbook_entries types in new scans. "
@@ -191,7 +191,7 @@ def undo_last() -> dict:
 
 @tool
 def recent_flights(limit: int = 10, tail: str | None = None) -> list[dict]:
-    """Most recent flights with Hobbs, tach and oil added."""
+    """The flight log: most recent flown flights with Hobbs, tach and oil added. Planned flights are in get_status."""
     ac = _ac(tail)
     return [dict(r) for r in db.flights(_c(), ac["id"], max(1, min(limit, 200)))]
 
@@ -209,16 +209,19 @@ def log_meters(tach: float | None = None, hobbs: float | None = None, reading_da
 def start_foreflight_sync() -> dict:
     """Start here to copy ForeFlight into airworthy. Returns what to fetch from the ForeFlight connector and where to put it."""
     last = db.get_setting(_c(), "foreflight_synced")
-    since = date.fromisoformat(last[:10]) - timedelta(days=30) if last else date.today() - timedelta(days=365)
+    since = date.fromisoformat(last[:10]) - timedelta(days=90) if last else date.today() - timedelta(days=365)
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     return {
         "last_synced": last, "aircraft": [a["tail"] for a in db.all_aircraft(_c())],
         "steps": [
             f"1. ForeFlight list_logbook_entries with start_date {since.isoformat()} and status approved. Read every page.",
-            "2. import_foreflight_entries with those entries. You can leave out passenger_details, people and airports.",
+            f"2. import_foreflight_entries with those entries and complete_from {since.isoformat()}, but only if you read every page. "
+            "You can leave out passenger_details, people and airports.",
             f"3. ForeFlight list_flights with departure_start {now}. Read every page.",
             f"4. save_planned_flights with those flights and complete_from {now}, even if there are none, so deleted plans go away.",
-            "5. If the result says a tach reading is needed, tell the user which flights and ask for the tach (log_meters). Never estimate it.",
+            "5. If the result lists flights no longer in ForeFlight, tell the user and ask, for each one, whether the airplane still flew it. "
+            "They choose under More > Flight log. Don't decide for them.",
+            "6. If the result says a tach reading is needed, tell the user which flights and ask for the tach (log_meters). Never estimate it.",
         ]}
 
 
@@ -232,15 +235,21 @@ def save_planned_flights(flights: list[dict], complete_from: str | None = None) 
 
 
 @tool
-def import_foreflight_entries(entries: list[dict]) -> dict:
+def import_foreflight_entries(entries: list[dict], complete_from: str | None = None) -> dict:
     """Import ForeFlight logbook entries exactly as the ForeFlight connector's list_logbook_entries or
     get_logbook_entry returns them. Safe to repeat: entries already here are updated, not duplicated.
-    Entries in aircraft not set up here, and drafts, are skipped."""
+    Entries in aircraft not set up here, and drafts, are skipped. These are flown flights; plans go to save_planned_flights.
+    Pass complete_from (the start_date you listed with, YYYY-MM-DD) only if this is every entry since then: flights whose
+    entry is missing are then flagged for the owner to keep or remove. Their hours count until the owner removes them."""
     out = db.import_flights(_c(), foreflight.approved(entries))
+    if complete_from:
+        db.flag_gone(_c(), foreflight.listed(entries), complete_from)
     db.set_setting(_c(), "foreflight_synced", datetime.now().isoformat(timespec="minutes"))
     plans.match_burns(_c())
     need = {a["tail"]: u for a in db.all_aircraft(_c()) if (u := db.unmetered(_c(), a["id"]))}
-    return {**out, "tach_reading_needed": need}
+    gone = {a["tail"]: [{k: f[k] for k in ("date", "route_from", "route_to", "total_time")} for f in g]
+            for a in db.all_aircraft(_c()) if (g := db.gone_flights(_c(), a["id"]))}
+    return {**out, "tach_reading_needed": need, "no_longer_in_foreflight": gone}
 
 
 def http_app(allowed_hosts: list[str] | None = None):

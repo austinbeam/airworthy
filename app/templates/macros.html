@@ -48,3 +48,8 @@ data-sheet="sign" data-id="{{ v.item.id }}" data-name="{{ v.item.name }}" data-w
 <a class="row ent" href="/a/{{ tail }}/files/{{ f.id }}"><img src="/a/{{ tail }}/files/{{ f.id }}/1.jpg?w=360" alt="" loading="lazy" width="84" height="64"><div><h3>{{ f.title }}</h3>
 <p>{{ books[f.book] ~ ', ' if f.book }}{{ f.pages }} page{{ '' if f.pages == 1 else 's' }}</p>{% if left %}<p class="unknown"><b>{{ left }} not typed in yet</b></p>{% endif %}</div></a>
 {%- endmacro %}
+{% macro plan_row(p, show) -%}
+<div class="row"><div><h3>{{ p.route_from }} → {{ p.route_to }}</h3>
+<p>{{ show(p.date) }}{% if p.local_time %} at {{ p.local_time }}{% endif %}{% if p.rules %}, {{ p.rules }}{% endif %}</p><p class="{{ kind[p.check.status] }}"><b>{{ 'Your records are clear for that day' if p.check.status == 'ok' else p.check.text }}</b></p></div>
+<a class="btn" href="{{ p.burnplan }}" target="_blank" rel="noopener">Burnplan</a></div>
+{%- endmacro %}

@@ -112,9 +112,23 @@ def log_meters(conn, aircraft_id: int, day: str, tach=None, hobbs=None) -> tuple
 
 
 def delete_flight(conn, aircraft_id: int, flight_id: int) -> int | None:
+    """Remove a flight entered here, or one the owner says goes with its deleted ForeFlight entry."""
+    if not conn.execute("SELECT 1 FROM flights WHERE id = ? AND aircraft_id = ? AND (source = 'manual' OR gone IS NOT NULL)",
+                        (flight_id, aircraft_id)).fetchone():
+        return None
+    fuel = conn.execute("SELECT id FROM burns WHERE flight_id = ?", (flight_id,)).fetchall()
+    # Undo runs these last to first, so the flight is back before its fuel record points to it.
+    ops = [db.before(conn, "burns", b["id"]) for b in fuel] + [db.before(conn, "flights", flight_id)]
+    conn.execute("UPDATE burns SET flight_id = NULL WHERE flight_id = ?", (flight_id,))
+    conn.execute("DELETE FROM flights WHERE id = ?", (flight_id,))
+    return db.record_undo(conn, "Flight removed.", ops)
+
+
+def keep_flight(conn, aircraft_id: int, flight_id: int) -> int | None:
+    """The airplane flew it, whatever the pilot logbook says now."""
     was = db.before(conn, "flights", flight_id)
-    n = conn.execute("DELETE FROM flights WHERE id = ? AND aircraft_id = ?", (flight_id, aircraft_id)).rowcount
-    return db.record_undo(conn, "Flight deleted.", [was]) if n else None
+    n = conn.execute("UPDATE flights SET gone = 'kept' WHERE id = ? AND aircraft_id = ? AND gone = 'ask'", (flight_id, aircraft_id)).rowcount
+    return db.record_undo(conn, "Flight kept.", [was]) if n else None
 
 
 # --- logbook ---------------------------------------------------------------

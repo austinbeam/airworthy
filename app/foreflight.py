@@ -131,6 +131,11 @@ def approved(entries: list[dict]) -> list[dict]:
             if e.get("logbook_entry_id") and e.get("date") and e.get("status") != "draft"]
 
 
+def listed(entries: list[dict]) -> dict[str, str]:
+    """Which aircraft each connector entry is for, drafts included: source_key -> tail."""
+    return {"ff:" + e["logbook_entry_id"]: (e.get("aircraft") or {}).get("tail_number") or "" for e in entries if e.get("logbook_entry_id")}
+
+
 def from_connector(entry: dict) -> dict:
     """Map one entry from the ForeFlight connector's list_logbook_entries."""
     route = entry.get("route") or {}

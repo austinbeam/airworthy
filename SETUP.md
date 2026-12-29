@@ -69,7 +69,7 @@ That brings over flights, oil, reminders, squawks and the current meters.
 
 1. In ForeFlight, add a custom logbook field: type **Numeric**, named **Oil added (qt)**.
 2. Fill in **Hobbs start/end** and **Tach start/end** on every entry for this airplane.
-3. Now and then, export your logbook from ForeFlight on the web as CSV and upload it from **Flights > Import a logbook file**. Re-uploading the same file is safe.
+3. Now and then, export your logbook from ForeFlight on the web as CSV and upload it from **More > Flight log > Import a logbook file**. Re-uploading the same file is safe.
 
 To skip step 3, set up the automatic sync (see "Automatic sync" in the README). The connector can't see ForeFlight's Hobbs and tach fields, so also type them in the remarks: `Tach 1503.2, Hobbs 2003.7, oil 1 qt`.
 

@@ -92,6 +92,10 @@ def _migrate(conn):
                       ("overhaul_cost", "REAL"), ("overhaul_hours", "REAL")):
         if col not in have:
             conn.execute(f"ALTER TABLE aircraft ADD COLUMN {col} {kind}")
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(flights)")}
+    for col in ("imported", "gone"):
+        if col not in have:
+            conn.execute(f"ALTER TABLE flights ADD COLUMN {col} TEXT")
     have = {r["name"] for r in conn.execute("PRAGMA table_info(log_entries)")}
     for col, kind in (("title", "TEXT"), ("summary", "TEXT"), ("system", "TEXT"), ("hobbs", "REAL"), ("details", "TEXT")):
         if col not in have:
@@ -170,27 +174,77 @@ def upsert_flight(conn, aircraft_id: int, f: dict) -> str:
 
     Matches first on source_key, then on the same aircraft/date/route/total
     so a flight that arrives from both the CSV and the connector is stored once.
-    Fields already set are only overwritten by non-empty values.
+    From the connector, only what changed in ForeFlight since the last import is applied,
+    including fields that were cleared, so readings entered here stay. From anywhere else,
+    fields already set are only overwritten by non-empty values.
     """
     existing = None
+    connector = str(f.get("source_key") or "").startswith("ff:")
     if f.get("source_key"):
         existing = conn.execute("SELECT * FROM flights WHERE source_key = ?", (f["source_key"],)).fetchone()
     if existing is None and f.get("source", "manual") != "manual":
         existing = conn.execute(
             "SELECT * FROM flights WHERE aircraft_id = ? AND date = ? AND IFNULL(route_from,'') = IFNULL(?,'') "
-            "AND IFNULL(route_to,'') = IFNULL(?,'') AND ABS(IFNULL(total_time,0) - IFNULL(?,0)) < 0.05",
-            (aircraft_id, f["date"], f.get("route_from"), f.get("route_to"), f.get("total_time"))).fetchone()
+            "AND IFNULL(route_to,'') = IFNULL(?,'') AND ABS(IFNULL(total_time,0) - IFNULL(?,0)) < 0.05 "
+            "AND NOT (? AND IFNULL(source_key,'') LIKE 'ff:%')",  # another ForeFlight entry is another flight
+            (aircraft_id, f["date"], f.get("route_from"), f.get("route_to"), f.get("total_time"), connector)).fetchone()
     if existing is None:
-        cols = ["aircraft_id", "source", "source_key"] + FLIGHT_FIELDS
-        vals = [aircraft_id, f.get("source", "manual"), f.get("source_key")] + [f.get(c) for c in FLIGHT_FIELDS]
+        cols = ["aircraft_id", "source", "source_key", "imported"] + FLIGHT_FIELDS
+        vals = [aircraft_id, f.get("source", "manual"), f.get("source_key"), _said(f) if connector else None] + [f.get(c) for c in FLIGHT_FIELDS]
         conn.execute(f"INSERT INTO flights ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", vals)
         return "added"
     changes = {c: f[c] for c in FLIGHT_FIELDS if f.get(c) not in (None, "") and f.get(c) != existing[c]}
+    if connector:
+        last = json.loads(existing["imported"]) if existing["imported"] else None
+        if last is not None:
+            changes = {c: v for c, v in changes.items() if v != last.get(c)}
+            changes |= {c: None for c in FLIGHT_FIELDS if f.get(c) in (None, "") and last.get(c) not in (None, "")
+                        and existing[c] == last[c]}
+        # From now on this is that entry's flight, so later edits to its date or route still find it.
+        conn.execute("UPDATE flights SET source = ?, source_key = ?, imported = ?, aircraft_id = ?, gone = NULL WHERE id = ?",
+                     (f["source"], f["source_key"], _said(f), aircraft_id, existing["id"]))
     if not changes:
         return "unchanged"
     sets = ", ".join(f"{c} = ?" for c in changes) + ", updated_at = datetime('now')"
     conn.execute(f"UPDATE flights SET {sets} WHERE id = ?", [*changes.values(), existing["id"]])
     return "updated"
+
+
+def _said(f: dict) -> str:
+    return json.dumps({c: f.get(c) for c in FLIGHT_FIELDS})
+
+
+def _plausible(conn, aircraft_id: int, f: dict, field: str) -> bool:
+    """Whether a reading found in free text fits between the flights around it ("Hobbs 1.4" may be a duration).
+
+    The flight's own earlier reading doesn't count, so it can be corrected in either direction."""
+    others = f"FROM flights WHERE aircraft_id = ? AND {field} IS NOT NULL AND IFNULL(source_key, '') != ?"
+    key = (aircraft_id, f.get("source_key") or "")
+    before = conn.execute(f"SELECT {field} AS v {others} AND date < ? ORDER BY date DESC, {field} DESC LIMIT 1", (*key, f["date"])).fetchone()
+    after = conn.execute(f"SELECT {field} AS v {others} AND date > ? ORDER BY date, {field} LIMIT 1", (*key, f["date"])).fetchone()
+    low = before["v"] if before else conn.execute(f"SELECT {field.removesuffix('_end')}_base AS v FROM aircraft WHERE id = ?",
+                                                  (aircraft_id,)).fetchone()["v"]
+    return (low is None or low <= f[field] <= low + 100) and (after is None or f[field] <= after["v"])
+
+
+def flag_gone(conn, listed: dict[str, str], since: str) -> int:
+    """Flag flights whose ForeFlight logbook entry is no longer there, or is now for another aircraft.
+
+    listed is every entry dated since then: source_key -> tail. Nothing is removed, because deleting an entry
+    from a pilot logbook doesn't mean the airplane didn't fly. The owner decides."""
+    date.fromisoformat(since)
+    n = 0
+    for r in conn.execute("SELECT f.id, f.source_key, a.tail FROM flights f JOIN aircraft a ON a.id = f.aircraft_id "
+                          "WHERE f.source_key LIKE 'ff:%' AND f.gone IS NULL AND f.date >= ?", (since,)).fetchall():
+        if listed.get(r["source_key"], "").upper() != r["tail"].upper():
+            conn.execute("UPDATE flights SET gone = 'ask' WHERE id = ?", (r["id"],))
+            n += 1
+    conn.commit()
+    return n
+
+
+def gone_flights(conn, aircraft_id: int) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM flights WHERE aircraft_id = ? AND gone = 'ask' ORDER BY date DESC", (aircraft_id,))]
 
 
 def flight_circle_through(conn, aircraft_id: int) -> str | None:
@@ -218,10 +272,8 @@ def import_flights(conn, flights: list[dict], create_missing: bool = False) -> d
         if through and f["date"] <= through:
             counts["covered"] += 1
             continue
-        # A meter reading found in free text only counts if it carries on from the last one ("Hobbs 1.4" may be a duration).
         for field in f.get("read_from_remarks", ()):
-            last = current_hours(conn, ac["id"])[field.removesuffix("_end")]
-            if last is not None and not last <= f[field] <= last + 100:
+            if not _plausible(conn, ac["id"], f, field):
                 f = {**f, field: None}
         counts[upsert_flight(conn, ac["id"], f)] += 1
     conn.commit()

@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS flights (
     fuel_used_gal REAL,
     landings      INTEGER,
     remarks       TEXT,
+    imported      TEXT,                            -- JSON: what the ForeFlight entry last said, to tell its edits from ours
+    gone          TEXT,                            -- 'ask' when its ForeFlight entry disappeared, 'kept' once the owner keeps it
     created_at    TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );

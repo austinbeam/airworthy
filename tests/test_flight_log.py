@@ -142,3 +142,18 @@ def test_pages_and_sync_result():
             fid = db.gone_flights(db.current(), db.aircraft_by_tail(db.current(), "N24680")["id"])[0]["id"]
         assert "Flight kept" in c.post(f"{base}/flight-log/{fid}/keep").text
         assert "no longer in your ForeFlight logbook" not in c.get(base).text
+
+
+def test_jobs_starting_together_can_both_upgrade_an_old_database(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    for i in range(10):
+        path = str(tmp_path / f"{i}.db")
+        c = db.connect(path)
+        for col in ("imported", "gone"):
+            c.execute(f"ALTER TABLE flights DROP COLUMN {col}")
+        c.commit()
+        c.close()
+        with ThreadPoolExecutor(8) as ex:
+            for done in [ex.submit(lambda: db.connect(path).close()) for _ in range(8)]:
+                done.result()
+        assert "gone" in {r["name"] for r in db.connect(path).execute("PRAGMA table_info(flights)")}

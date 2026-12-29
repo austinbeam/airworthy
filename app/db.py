@@ -77,6 +77,9 @@ def current() -> sqlite3.Connection:
 
 def _migrate(conn):
     """Bring a database made by an earlier version up to date."""
+    # Startup jobs connect at the same moment. The lock makes the second one wait, then find nothing left to do.
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
     if "required" not in {r["name"] for r in conn.execute("PRAGMA table_info(items)")}:
         conn.execute("ALTER TABLE items ADD COLUMN required TEXT")
         conn.execute("UPDATE items SET required = 'vfr' WHERE category = 'ad' OR reference LIKE '14 CFR 91.409%' "

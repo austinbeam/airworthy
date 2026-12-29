@@ -14,7 +14,7 @@ SCHEMA = (Path(__file__).parent / "schema.sql").read_text()
 
 FLIGHT_FIELDS = ["date", "route_from", "route_to", "route", "time_out", "time_in", "total_time",
                  "hobbs_start", "hobbs_end", "tach_start", "tach_end", "oil_added_qt",
-                 "fuel_added_gal", "fuel_used_gal", "landings", "remarks"]
+                 "fuel_added_gal", "fuel_used_gal", "landings", "remarks", "pilot_id"]
 
 
 def db_path() -> str:
@@ -99,6 +99,13 @@ def _migrate(conn):
     for col in ("imported", "gone"):
         if col not in have:
             conn.execute(f"ALTER TABLE flights ADD COLUMN {col} TEXT")
+    if "pilot_id" not in have:
+        conn.execute("ALTER TABLE flights ADD COLUMN pilot_id INTEGER REFERENCES pilots(id)")
+        # Flight Circle imports used to put "Pilot; notes" in the remarks.
+        for r in conn.execute("SELECT id, remarks FROM flights WHERE source = 'flightcircle' AND remarks IS NOT NULL").fetchall():
+            name, _, notes = r["remarks"].partition("; ")
+            if name != "Maintenance":
+                conn.execute("UPDATE flights SET pilot_id = ?, remarks = ? WHERE id = ?", (pilot_id(conn, name), notes or None, r["id"]))
     have = {r["name"] for r in conn.execute("PRAGMA table_info(log_entries)")}
     for col, kind in (("title", "TEXT"), ("summary", "TEXT"), ("system", "TEXT"), ("hobbs", "REAL"), ("details", "TEXT")):
         if col not in have:
@@ -196,7 +203,11 @@ def upsert_flight(conn, aircraft_id: int, f: dict) -> str:
         vals = [aircraft_id, f.get("source", "manual"), f.get("source_key"), _said(f) if connector else None] + [f.get(c) for c in FLIGHT_FIELDS]
         conn.execute(f"INSERT INTO flights ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", vals)
         return "added"
+    if existing["source_key"] and conn.execute("SELECT 1 FROM flights WHERE source_key LIKE ? || '#%'", (existing["source_key"],)).fetchone():
+        return "unchanged"  # split into legs here
     changes = {c: f[c] for c in FLIGHT_FIELDS if f.get(c) not in (None, "") and f.get(c) != existing[c]}
+    if existing["pilot_id"]:
+        changes.pop("pilot_id", None)  # importing again doesn't undo a change made here
     if connector:
         last = json.loads(existing["imported"]) if existing["imported"] else None
         if last is not None:
@@ -279,14 +290,66 @@ def import_flights(conn, flights: list[dict], create_missing: bool = False) -> d
             if not _plausible(conn, ac["id"], f, field):
                 f = {**f, field: None}
         counts[upsert_flight(conn, ac["id"], f)] += 1
+    fill_pilot(conn)
     conn.commit()
     counts["skipped_tails"] = sorted(skipped_tails)
     return counts
 
 
-def flights(conn, aircraft_id: int, limit: int = 200):
-    return conn.execute("SELECT * FROM flights WHERE aircraft_id = ? ORDER BY date DESC, time_out DESC, id DESC LIMIT ?",
-                        (aircraft_id, limit)).fetchall()
+# --- pilots ----------------------------------------------------------------
+
+def pilot_id(conn, name: str | None) -> int | None:
+    """The pilot with this name, added if new. No name means the default pilot."""
+    name = " ".join((name or "").split())
+    if not name:
+        r = conn.execute("SELECT id FROM pilots WHERE is_default").fetchone()
+        return r["id"] if r else None
+    conn.execute("INSERT OR IGNORE INTO pilots (name) VALUES (?)", (name,))
+    return conn.execute("SELECT id FROM pilots WHERE name = ?", (name,)).fetchone()["id"]
+
+
+def pilots(conn, aircraft_id: int) -> list[dict]:
+    """The default pilot first, then by flights in this aircraft."""
+    return [dict(r) for r in conn.execute(
+        "SELECT p.id, p.name, p.is_default, COUNT(f.id) AS flights, ROUND(IFNULL(SUM(f.total_time), 0), 1) AS hours FROM pilots p "
+        "LEFT JOIN flights f ON f.pilot_id = p.id AND f.aircraft_id = ? GROUP BY p.id "
+        "ORDER BY p.is_default DESC, flights DESC, p.name", (aircraft_id,))]
+
+
+def set_default_pilot(conn, name: str):
+    """ForeFlight flights without a pilot get this one too, since the logbook is theirs."""
+    pid = pilot_id(conn, name)
+    if pid is None:
+        raise ValueError("Enter a name.")
+    conn.execute("UPDATE pilots SET is_default = (id = ?)", (pid,))
+    fill_pilot(conn)
+    conn.commit()
+
+
+def fill_pilot(conn):
+    conn.execute("UPDATE flights SET pilot_id = (SELECT id FROM pilots WHERE is_default) WHERE source LIKE 'foreflight%' AND pilot_id IS NULL")
+
+
+def rename_pilot(conn, pid: int, name: str):
+    """Correct a name. Taking a name already in the list combines the two."""
+    name = " ".join(name.split())
+    if not name:
+        raise ValueError("Enter a name.")
+    other = conn.execute("SELECT id FROM pilots WHERE name = ? AND id != ?", (name, pid)).fetchone()
+    if other:
+        conn.execute("UPDATE flights SET pilot_id = ? WHERE pilot_id = ?", (other["id"], pid))
+        conn.execute("UPDATE pilots SET is_default = 1 WHERE id = ? AND (SELECT is_default FROM pilots WHERE id = ?)", (other["id"], pid))
+        conn.execute("DELETE FROM pilots WHERE id = ?", (pid,))
+    else:
+        conn.execute("UPDATE pilots SET name = ? WHERE id = ?", (name, pid))
+    conn.commit()
+
+
+def flights(conn, aircraft_id: int, limit: int = 200, pilot: int | None = None):
+    """Newest first. pilot 0 is flights with no pilot recorded."""
+    return conn.execute("SELECT f.*, p.name AS pilot FROM flights f LEFT JOIN pilots p ON p.id = f.pilot_id WHERE f.aircraft_id = ? "
+                        "AND (? IS NULL OR IFNULL(f.pilot_id, 0) = ?) ORDER BY f.date DESC, f.time_out DESC, f.id DESC LIMIT ?",
+                        (aircraft_id, pilot, pilot, limit)).fetchall()
 
 
 # --- items -----------------------------------------------------------------

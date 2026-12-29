@@ -190,10 +190,64 @@ def undo_last() -> dict:
 
 
 @tool
-def recent_flights(limit: int = 10, tail: str | None = None) -> list[dict]:
-    """The flight log: most recent flown flights with Hobbs, tach and oil added. Planned flights are in get_status."""
+def recent_flights(limit: int = 10, pilot: str | None = None, tail: str | None = None) -> list[dict]:
+    """The flight log: most recent flown flights with pilot, Hobbs, tach and oil added, for one pilot if named. Planned flights are in get_status."""
     ac = _ac(tail)
-    return [dict(r) for r in db.flights(_c(), ac["id"], max(1, min(limit, 200)))]
+    pid = None
+    if pilot:
+        pid = next((p["id"] for p in db.pilots(_c(), ac["id"]) if p["name"].lower() == pilot.strip().lower()), None)
+        if pid is None:
+            raise ValueError("No pilot by that name. See list_pilots.")
+    return [dict(r) for r in db.flights(_c(), ac["id"], max(1, min(limit, 200)), pid)]
+
+
+@tool
+def add_flight(flight_date: str, pilot: str | None = None, tach_end: float | None = None, hobbs_end: float | None = None,
+               route_from: str | None = None, route_to: str | None = None, total_time: float | None = None,
+               tach_start: float | None = None, hobbs_start: float | None = None, oil_added_qt: float | None = None,
+               fuel_added_gal: float | None = None, remarks: str | None = None, tail: str | None = None) -> dict:
+    """Add a flown flight that won't be in the owner's ForeFlight logbook, such as a mechanic's test flight or one someone else flew.
+    If the owner flew it and logs it in ForeFlight, it comes over from there instead. Check recent_flights first so it isn't added twice.
+    Leave out pilot only when the owner flew it; use a name from list_pilots if it's the same person. Ask what the tach read at shutdown
+    if they didn't say; never estimate a reading. If they don't know it, add the flight without it. Oil given here is recorded with
+    the flight, so don't also call log_oil. undo_last takes it back."""
+    ac = _ac(tail)
+    actions.add_flight(_c(), ac["id"], dict(
+        date=date.fromisoformat(flight_date).isoformat(), pilot=pilot, route_from=route_from, route_to=route_to, total_time=total_time,
+        tach_start=tach_start, tach_end=tach_end, hobbs_start=hobbs_start, hobbs_end=hobbs_end,
+        oil_added_qt=oil_added_qt, fuel_added_gal=fuel_added_gal, remarks=remarks))
+    who = _c().execute("SELECT p.name FROM flights f LEFT JOIN pilots p ON p.id = f.pilot_id ORDER BY f.id DESC LIMIT 1").fetchone()[0]
+    return {"added": flight_date, "pilot": who, "hours": db.current_hours(_c(), ac["id"]), "tach_reading_needed": db.unmetered(_c(), ac["id"])}
+
+
+@tool
+def set_pilot(flight_id: int, pilot: str, tail: str | None = None) -> dict:
+    """Change who flew a flight. flight_id is the id from recent_flights."""
+    ac = _ac(tail)
+    if actions.set_pilot(_c(), ac["id"], flight_id, pilot) is None:
+        raise ValueError("No such flight.")
+    return {"flight_id": flight_id, "pilot": pilot}
+
+
+@tool
+def split_flight(flight_id: int, hobbs: float, tach: float | None = None, first_pilot: str | None = None, second_pilot: str | None = None,
+                 first_from: str | None = None, first_to: str | None = None, second_from: str | None = None, second_to: str | None = None,
+                 second_date: str | None = None, first_remarks: str | None = None, second_remarks: str | None = None, tail: str | None = None) -> dict:
+    """Split one flight-log entry that covers several legs, for example when different people flew them, at the Hobbs reading between them.
+    Total hours don't change. Don't add a leg with add_flight if its hours are already in an entry; split that entry. Anything left out
+    is copied from the original. Leave tach out if it wasn't recorded; never estimate it. undo_last takes it back."""
+    ac = _ac(tail)
+    _, new = actions.split_flight(
+        _c(), ac["id"], flight_id, hobbs, tach, dict(pilot=first_pilot, route_from=first_from, route_to=first_to, remarks=first_remarks),
+        dict(pilot=second_pilot, route_from=second_from, route_to=second_to, remarks=second_remarks,
+             date=date.fromisoformat(second_date).isoformat() if second_date else None))
+    return {"first": flight_id, "second": new}
+
+
+@tool
+def list_pilots(tail: str | None = None) -> list[dict]:
+    """Everyone who has flown the airplane, with their flights and hours in it. The default pilot is the owner."""
+    return db.pilots(_c(), _ac(tail)["id"])
 
 
 @tool

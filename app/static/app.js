@@ -18,7 +18,7 @@
         l.hidden = l.dataset.next !== d.next;
         $('input, select', l).required = !l.hidden;
       });
-    } else if (d.sheet === 'close') {
+    } else if (d.sheet === 'close' || d.sheet === 'pilot') {
       $('[data-sub]', dlg).textContent = d.name;
     } else if (d.sheet === 'vor') {
       checkVor(form);
@@ -43,6 +43,14 @@
     text.textContent = ok ? 'Within limits' : `Out of limits (${limit}°). This check can't be logged as good.`;
     if (!ok) one.setCustomValidity(`Out of limits (${limit}°)`);
   }
+
+  // A link to a folded section opens it.
+  const unfold = () => {
+    const el = location.hash && document.getElementById(location.hash.slice(1));
+    if (el && el.tagName === 'DETAILS') { el.open = true; el.scrollIntoView(); }
+  };
+  addEventListener('hashchange', unfold);
+  unfold();
 
   document.addEventListener('click', e => {
     const b = e.target.closest('button');

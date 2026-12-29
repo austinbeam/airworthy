@@ -111,14 +111,14 @@ def import_flights(conn, aid, rows, tail):
         pilot = (r.get("User") or "").strip()
         maint = (r.get("Reservation Type") or "").lower() == "maintenance"
         notes = " ".join(x for x in [r.get("Public Notes", "").strip(), r.get("Private Notes", "").strip()] if x)
-        remarks = "; ".join(x for x in [("Maintenance" if maint else pilot), notes] if x)
+        remarks = "; ".join(x for x in ["Maintenance" if maint else "", notes] if x)
         f = dict(
             source="flightcircle", source_key="fc:" + checkin,
             date=depart, route=(r.get("Route") or "").strip() or None,
             total_time=_num(r.get("Hobbs Total")),
             hobbs_start=_num(r.get("Hobbs-Out")), hobbs_end=_num(r.get("Hobbs-In")),
             tach_start=_num(r.get("Tach-Out")), tach_end=_num(r.get("Tach-In")),
-            remarks=remarks or None,
+            remarks=remarks or None, pilot_id=db.pilot_id(conn, pilot) if pilot and not maint else None,
         )
         counts[db.upsert_flight(conn, aid, f)] += 1
         if maint and OIL_CHANGE_NOTE.search(notes):

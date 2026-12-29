@@ -340,10 +340,10 @@ def flights_page(request: Request, tail: str):
 
 
 @app.get("/a/{tail}/flight-log", response_class=HTMLResponse)
-def flight_log_page(request: Request, tail: str, all: int = 0):
+def flight_log_page(request: Request, tail: str, all: int = 0, pilot: int | None = None):
     """Flown flights, from the ForeFlight logbook."""
     ac = _aircraft_or_404(tail)
-    rows = [dict(f) for f in db.flights(conn(), ac["id"], 5000)]
+    rows = [dict(f) for f in db.flights(conn(), ac["id"], 5000, pilot)]
     months = []
     for f in rows:
         d = date.fromisoformat(f["date"])
@@ -352,8 +352,10 @@ def flight_log_page(request: Request, tail: str, all: int = 0):
             months.append({"key": f["date"][:7], "label": f"{d:%B %Y}", "flights": [], "hours": 0.0})
         months[-1]["flights"].append(f)
         months[-1]["hours"] += f["total_time"] or 0
-    return page(request, "flight_log.html", ac, tab="more", gone=[f for f in rows if f["gone"] == "ask"], months=months if all else months[:6],
-                more=not all and len(months) > 6, total=len(rows), synced=db.get_setting(conn(), "foreflight_synced"),
+    return page(request, "flight_log.html", ac, tab="more", gone=[] if pilot is not None else db.gone_flights(conn(), ac["id"]), months=months if all else months[:6],
+                more=not all and len(months) > 6, total=len(rows), pilots=db.pilots(conn(), ac["id"]), pilot=pilot, hours=sum(f["total_time"] or 0 for f in rows),
+                unknown=conn().execute("SELECT COUNT(*) FROM flights WHERE aircraft_id = ? AND pilot_id IS NULL", (ac["id"],)).fetchone()[0],
+                synced=db.get_setting(conn(), "foreflight_synced"),
                 waiting=conn().execute("SELECT * FROM burns WHERE aircraft_id = ? AND flight_id IS NULL ORDER BY date DESC", (ac["id"],)).fetchall())
 
 
@@ -368,13 +370,33 @@ def log_meters(tail: str, date_: str = Form(..., alias="date"), tach: str = Form
 def add_flight(tail: str, date_: str = Form(..., alias="date"), route_from: str = Form(""), route_to: str = Form(""),
                total_time: str = Form(""), hobbs_start: str = Form(""), hobbs_end: str = Form(""),
                tach_start: str = Form(""), tach_end: str = Form(""), oil_added_qt: str = Form(""),
-               fuel_added_gal: str = Form(""), remarks: str = Form("")):
+               fuel_added_gal: str = Form(""), pilot: str = Form(""), remarks: str = Form("")):
     ac = _aircraft_or_404(tail)
     undo_id = actions.add_flight(conn(), ac["id"], dict(
         date=_day(date_), route_from=_s(route_from), route_to=_s(route_to), total_time=_f(total_time),
         hobbs_start=_f(hobbs_start), hobbs_end=_f(hobbs_end), tach_start=_f(tach_start), tach_end=_f(tach_end),
-        oil_added_qt=_f(oil_added_qt), fuel_added_gal=_f(fuel_added_gal), remarks=_s(remarks)))
+        oil_added_qt=_f(oil_added_qt), fuel_added_gal=_f(fuel_added_gal), pilot=_s(pilot), remarks=_s(remarks)))
     return back(ac["tail"], f"/a/{ac['tail']}/flight-log", saved=undo_id)
+
+
+@app.post("/a/{tail}/flight-log/{fid}/pilot")
+def set_pilot(tail: str, fid: int, pilot: str = Form(...), showing: int | None = Form(None)):
+    ac = _aircraft_or_404(tail)
+    return back(ac["tail"], f"/a/{ac['tail']}/flight-log", saved=actions.set_pilot(conn(), ac["id"], fid, pilot), pilot=showing)
+
+
+@app.post("/a/{tail}/pilots/default")
+def default_pilot(tail: str, name: str = Form(...)):
+    ac = _aircraft_or_404(tail)
+    db.set_default_pilot(conn(), name)
+    return RedirectResponse(f"/a/{ac['tail']}/flight-log#pilots", 303)
+
+
+@app.post("/a/{tail}/pilots/{pid}")
+def rename_pilot(tail: str, pid: int, name: str = Form(...)):
+    ac = _aircraft_or_404(tail)
+    db.rename_pilot(conn(), pid, name)
+    return RedirectResponse(f"/a/{ac['tail']}/flight-log#pilots", 303)
 
 
 @app.post("/a/{tail}/flight-log/{fid}/delete")

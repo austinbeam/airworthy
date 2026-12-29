@@ -88,9 +88,72 @@ def close_squawk(conn, aircraft_id: int, squawk_id: int, closed: str, resolution
 
 
 def add_flight(conn, aircraft_id: int, fields: dict) -> int:
+    """Add a flown flight by hand. Its readings have to fit the flights around it."""
+    day = fields["date"]
+    if day > date.today().isoformat():
+        raise ValueError("That date is in the future. The flight log is for flights already flown.")
+    through = db.flight_circle_through(conn, aircraft_id)
+    if through and day < through:
+        raise ValueError(f"Flight Circle already covers flights through {through}, so this would count the hours twice.")
+    for m, label in (("tach", "tach"), ("hobbs", "Hobbs")):
+        out, in_ = fields.get(f"{m}_start"), fields.get(f"{m}_end")
+        if out is not None and in_ is not None and in_ < out:
+            raise ValueError(f"The {label} in ({in_:g}) is lower than the {label} out ({out:g}).")
+    tach = fields.get("tach_end")  # not the Hobbs, which can be swapped for one that reads lower
+    for when, order, wrong in (("<", "DESC", lambda v: tach < v), (">", "ASC", lambda v: tach > v)):
+        near = conn.execute(f"SELECT tach_end AS v FROM flights WHERE aircraft_id = ? AND date {when} ? AND tach_end IS NOT NULL "
+                            f"ORDER BY date {order}, tach_end {order} LIMIT 1", (aircraft_id, day)).fetchone()
+        if tach is not None and near and wrong(near["v"]):
+            raise ValueError(f"The tach read {near['v']:.1f} on {'an earlier' if when == '<' else 'a later'} flight, so it can't be {tach:g} on this one.")
+    if fields.get("total_time") is None and None not in (fields.get("hobbs_start"), fields.get("hobbs_end")):
+        fields = {**fields, "total_time": round(fields["hobbs_end"] - fields["hobbs_start"], 1)}
+    fields = {**fields, "pilot_id": db.pilot_id(conn, fields.get("pilot"))}
     db.upsert_flight(conn, aircraft_id, fields)
     fid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
     return db.record_undo(conn, "Flight saved.", [db.added("flights", fid)])
+
+
+def split_flight(conn, aircraft_id: int, flight_id: int, hobbs: float, tach=None, first: dict | None = None, second: dict | None = None) -> tuple[int, int]:
+    """Split one entry that covers several legs at a Hobbs reading. The hours stay the same in total.
+
+    first and second can set date, pilot, route_from, route_to and remarks on each part. Returns (undo id, second part's id)."""
+    f = conn.execute("SELECT * FROM flights WHERE id = ? AND aircraft_id = ?", (flight_id, aircraft_id)).fetchone()
+    if f is None:
+        raise ValueError("No such flight.")
+    if f["source"].startswith("foreflight"):
+        raise ValueError("That flight comes from ForeFlight, so split it there.")
+    if f["hobbs_start"] is None or f["hobbs_end"] is None or not f["hobbs_start"] < hobbs < f["hobbs_end"]:
+        raise ValueError("The Hobbs reading has to be between the flight's own Hobbs out and in.")
+    if tach is not None and not (f["tach_start"] or 0) <= tach <= (f["tach_end"] or tach):
+        raise ValueError("The tach reading has to be between the flight's own tach out and in.")
+    was = db.before(conn, "flights", flight_id)
+    parts = []
+    for given, readings in ((first, dict(hobbs_end=hobbs, tach_end=tach, total_time=round(hobbs - f["hobbs_start"], 1))),
+                            (second, dict(hobbs_start=hobbs, tach_start=tach, total_time=round(f["hobbs_end"] - hobbs, 1),
+                                          oil_added_qt=None, fuel_added_gal=None, fuel_used_gal=None, landings=None, time_out=None))):
+        given = {k: v for k, v in (given or {}).items() if v is not None}
+        if "pilot" in given:
+            given["pilot_id"] = db.pilot_id(conn, given.pop("pilot"))
+        if "route_from" in given or "route_to" in given:
+            given.setdefault("route", None)
+        parts.append({**{c: f[c] for c in db.FLIGHT_FIELDS}, **readings, **given})
+    conn.execute(f"UPDATE flights SET {', '.join(c + ' = ?' for c in parts[0])} WHERE id = ?", [*parts[0].values(), flight_id])
+    key = None
+    if f["source_key"]:  # so importing the same file again leaves the split alone
+        base = f["source_key"].split("#")[0]
+        n = conn.execute("SELECT COUNT(*) FROM flights WHERE source_key = ? OR source_key LIKE ? || '#%'", (base, base)).fetchone()[0]
+        key = f"{base}#{n + 1}"
+    row = {"aircraft_id": aircraft_id, "source": f["source"], "source_key": key, **parts[1]}
+    new = conn.execute(f"INSERT INTO flights ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values())).lastrowid
+    return db.record_undo(conn, "Flight split.", [was, db.added("flights", new)]), new
+
+
+def set_pilot(conn, aircraft_id: int, flight_id: int, pilot: str) -> int | None:
+    if not conn.execute("SELECT 1 FROM flights WHERE id = ? AND aircraft_id = ?", (flight_id, aircraft_id)).fetchone():
+        return None
+    was = db.before(conn, "flights", flight_id)
+    conn.execute("UPDATE flights SET pilot_id = ? WHERE id = ?", (db.pilot_id(conn, pilot), flight_id))
+    return db.record_undo(conn, "Pilot changed.", [was])
 
 
 def log_meters(conn, aircraft_id: int, day: str, tach=None, hobbs=None) -> tuple[int, dict]:

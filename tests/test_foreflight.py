@@ -50,3 +50,11 @@ def test_replaced_hobbs_meter_takes_over():
     assert db.current_hours(c, aid) == {"hobbs": 4401.2, "tach": 3952.0}
     db.upsert_flight(c, aid, dict(date="2027-02-05", hobbs_start=None, tach_start=3952.0, tach_end=3953.1))
     assert db.current_hours(c, aid)["hobbs"] == 4401.2
+
+
+def test_blank_meters_exported_as_zero_are_not_readings():
+    text = ("Flights Table\nDate,AircraftID,From,To,TotalTime,HobbsStart,HobbsEnd,TachStart,TachEnd,PilotComments\n"
+            "2026-12-05,N12345,AAA,BBB,1.6,810.0,811.6,0.0,0.0,\n2026-12-06,N12345,AAA,BBB,1.6,0.0,0.0,0.0,0.0,Tach 1511.2\n")
+    a, b = foreflight.parse_csv(text)
+    assert (a["hobbs_end"], a["tach_start"], a["tach_end"]) == (811.6, None, None)
+    assert (b["hobbs_end"], b["tach_end"]) == (None, 1511.2)

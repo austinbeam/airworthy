@@ -157,3 +157,108 @@ def test_jobs_starting_together_can_both_upgrade_an_old_database(tmp_path):
             for done in [ex.submit(lambda: db.connect(path).close()) for _ in range(8)]:
                 done.result()
         assert "gone" in {r["name"] for r in db.connect(path).execute("PRAGMA table_info(flights)")}
+
+
+def test_add_flight_by_hand_checks_the_readings(conn):
+    sync(conn, entry("a", "2026-12-05", remarks="Tach 1510.0"), entry("b", "2026-12-09", remarks="Tach 1514.0"))
+    good = dict(date="2026-12-07", pilot="Pat", tach_end=1511.0, hobbs_start=810.0, hobbs_end=810.9)
+    for bad in (dict(tach_end=1509.0), dict(tach_end=1515.0), dict(hobbs_end=809.0), dict(tach_start=1512.0),
+                dict(date=(date.today() + timedelta(days=2)).isoformat(), tach_end=1520.0)):
+        with pytest.raises(ValueError):
+            actions.add_flight(conn, 1, {**good, **bad})
+    actions.add_flight(conn, 1, good)
+    f = db.flights(conn, 1)[1]
+    assert len(rows(conn)) == 3 and (f["pilot"], f["total_time"], f["source"]) == ("Pat", 0.9, "manual")
+    sync(conn, entry("a", "2026-12-05"), entry("b", "2026-12-09"), since="2026-12-01")
+    assert not db.gone_flights(conn, 1)
+
+
+def test_flight_inside_flight_circle_is_refused(conn):
+    db.upsert_flight(conn, 1, dict(source="flightcircle", source_key="fc:2026-11-24 06:00:00", date="2026-11-19", tach_end=1505.0))
+    with pytest.raises(ValueError, match="twice"):
+        actions.add_flight(conn, 1, dict(date="2026-11-21", tach_end=1505.0))
+    actions.add_flight(conn, 1, dict(date="2026-11-24", tach_end=1505.5))
+
+
+def names(c, **kw):
+    return {f["date"]: f["pilot"] for f in db.flights(c, 1, **kw)}
+
+
+def test_default_pilot_and_changing_it(conn):
+    sync(conn, entry("z", "2026-12-04"))  # before there is a default
+    db.set_default_pilot(conn, "Sam")
+    actions.add_flight(conn, 1, dict(date="2026-12-06", route_from="AAA", route_to="KBBB", total_time=1.6, pilot="Pat"))
+    actions.add_flight(conn, 1, dict(date="2026-12-08"))
+    es = entry("z", "2026-12-04"), entry("a", "2026-12-05"), entry("b", "2026-12-06")  # b is the one added by hand
+    sync(conn, *es)
+    want = {"2026-12-04": "Sam", "2026-12-05": "Sam", "2026-12-06": "Pat", "2026-12-08": "Sam"}
+    assert names(conn) == want
+    a = next(f["id"] for f in rows(conn) if f["date"] == "2026-12-05")
+    undo = actions.set_pilot(conn, 1, a, " pat ")  # same person, typed differently
+    sync(conn, *es)
+    pat = db.pilot_id(conn, "Pat")
+    assert names(conn, pilot=pat) == {"2026-12-05": "Pat", "2026-12-06": "Pat"}
+    assert db.undo(conn, undo) and names(conn) == want
+
+
+def test_renaming_to_an_existing_pilot_combines_them(conn):
+    db.set_default_pilot(conn, "Sam")
+    actions.add_flight(conn, 1, dict(date="2026-12-06", pilot="Samuel"))
+    actions.add_flight(conn, 1, dict(date="2026-12-07"))
+    db.rename_pilot(conn, db.pilot_id(conn, "Sam"), "samuel")
+    p, = db.pilots(conn, 1)
+    assert (p["name"], p["is_default"], p["flights"]) == ("Samuel", 1, 2)
+
+
+def test_upgrade_moves_flight_circle_pilots_out_of_remarks(conn):
+    for i, r in enumerate(["Pat Doe; Trip; with notes", "Pat Doe", "Maintenance; Oil change"]):
+        db.upsert_flight(conn, 1, dict(source="flightcircle", source_key=f"fc:{i}", date="2026-01-01", route_to=str(i), remarks=r))
+    db.upsert_flight(conn, 1, dict(date="2026-02-01", remarks="Mine; not a name"))
+    conn.execute("ALTER TABLE flights DROP COLUMN pilot_id")
+    db._migrate(conn)
+    db._migrate(conn)
+    assert [(f["pilot"], f["remarks"]) for f in sorted(db.flights(conn, 1), key=lambda f: f["id"])] == [
+        ("Pat Doe", "Trip; with notes"), ("Pat Doe", None), (None, "Maintenance; Oil change"), (None, "Mine; not a name")]
+
+
+def test_add_flight_from_the_connector_and_the_page():
+    from tests.test_mcp import call
+    with TestClient(main.app) as c:
+        if not db.aircraft_by_tail(main.conn(), "N777FL"):
+            db.create_aircraft(main.conn(), "N777FL", tach_base=100.0)
+        url, page = "/mcp/" + "s" * 32 + "/", "/a/N777FL/flight-log"
+        r = call(c, url, "add_flight", {"flight_date": "2026-12-01", "pilot": "Pat", "tach_end": 101.5, "tail": "N777FL"})
+        assert r["hours"]["tach"] == 101.5 and r["tach_reading_needed"] is None
+        assert c.post(page, data={"date": "2026-12-02", "pilot": "Lee", "tach_end": "102"}).status_code == 200
+        c.post("/a/N777FL/pilots/default", data={"name": "Sam"})
+        r = call(c, url, "add_flight", {"flight_date": "2026-12-03", "tach_end": 103, "tail": "N777FL"})
+        assert r["pilot"] == "Sam"
+        pat = next(p for p in call(c, url, "list_pilots", {"tail": "N777FL"})["result"] if p["name"] == "Pat")
+        fid = call(c, url, "recent_flights", {"pilot": "pat", "tail": "N777FL"})["result"][0]["id"]
+        html = c.get(f"{page}?pilot={pat['id']}").text
+        assert "tach 101.5" in html and "tach 102.0" not in html
+        assert c.post(f"{page}/{fid}/pilot", data={"pilot": "Lee", "showing": pat["id"]}).url.query.endswith(b"pilot=%d" % pat["id"])
+        call(c, url, "set_pilot", {"flight_id": fid, "pilot": "Pat", "tail": "N777FL"})
+        assert c.post(f"/a/N777FL/pilots/{pat['id']}", data={"name": "Pat Doe"}).status_code == 200
+        assert "Pat Doe" in c.get(page).text
+        main.conn().execute("UPDATE pilots SET is_default = 0")
+        main.conn().commit()
+
+
+def test_split_keeps_the_hours_and_survives_another_import(conn):
+    trip = dict(source="flightcircle", source_key="fc:2026-05-26 20:00:00", date="2026-05-23", route="AAA KBBB AAA", total_time=9.8,
+                hobbs_start=800.0, hobbs_end=809.8, tach_start=1500.0, tach_end=1509.0, pilot_id=db.pilot_id(conn, "Sam"))
+    db.upsert_flight(conn, 1, trip)
+    before = rows(conn)
+    for bad in (800.0, 809.8, 900.0):
+        with pytest.raises(ValueError):
+            actions.split_flight(conn, 1, 1, bad)
+    _, b = actions.split_flight(conn, 1, 1, 805.4, second=dict(date="2026-05-26", pilot="Pat", route_from="KBBB", route_to="CCC"))
+    undo, c = actions.split_flight(conn, 1, b, 809.4, second=dict(pilot="Sam", route_from="CCC", route_to="AAA"))
+    assert db.upsert_flight(conn, 1, trip) == "unchanged"
+    assert [(f["pilot"], f["total_time"], f["tach_end"]) for f in sorted(db.flights(conn, 1), key=lambda f: f["hobbs_start"])] == [
+        ("Sam", 5.4, None), ("Pat", 4.0, None), ("Sam", 0.4, 1509.0)]
+    assert db.flight_circle_through(conn, 1) == "2026-05-26" and db.unmetered(conn, 1) is None
+    assert db.current_hours(conn, 1) == {"hobbs": 809.8, "tach": 1509.0}
+    assert db.undo(conn, undo) and len(rows(conn)) == 2
+    assert rows(conn)[1]["hobbs_end"] == 809.8 and before[0]["hobbs_start"] == rows(conn)[0]["hobbs_start"]

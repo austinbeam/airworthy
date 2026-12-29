@@ -13,6 +13,12 @@ CREATE TABLE IF NOT EXISTS aircraft (
 );
 
 -- One row per logbook flight. source_key makes imports idempotent.
+CREATE TABLE IF NOT EXISTS pilots (
+    id            INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    is_default    INTEGER NOT NULL DEFAULT 0       -- the owner: flights are theirs unless told otherwise
+);
+
 CREATE TABLE IF NOT EXISTS flights (
     id            INTEGER PRIMARY KEY,
     aircraft_id   INTEGER NOT NULL REFERENCES aircraft(id),
@@ -34,6 +40,7 @@ CREATE TABLE IF NOT EXISTS flights (
     fuel_used_gal REAL,
     landings      INTEGER,
     remarks       TEXT,
+    pilot_id      INTEGER REFERENCES pilots(id),   -- who flew it
     imported      TEXT,                            -- JSON: what the ForeFlight entry last said, to tell its edits from ours
     gone          TEXT,                            -- 'ask' when its ForeFlight entry disappeared, 'kept' once the owner keeps it
     created_at    TEXT NOT NULL DEFAULT (datetime('now')),

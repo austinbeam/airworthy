@@ -29,13 +29,14 @@
 {% macro day_field(name='date') %}<label>Date<input type="date" name="{{ name }}" value="{{ today }}" max="{{ today }}" required></label>{% endmacro %}
 {% set next_field %}<input type="hidden" name="next" value="{{ here }}">{% endset %}
 
-{% call sheet('add', 'Log something', 'Flights come from ForeFlight.') %}<div class="pick">
+{% call sheet('add', 'Log something', 'Your own flights come from ForeFlight.') %}<div class="pick">
 <button type="button" data-sheet="pick"><b>Sign off maintenance</b><span class="s mut">Rolls the next due date forward</span></button>
 <button type="button" data-sheet="vor"><b>VOR check</b><span class="s mut">Checks the limits for you</span></button>
 <button type="button" data-sheet="oil"><b>Oil added</b><span class="s mut">Updates the trend</span></button>
 <button type="button" data-sheet="meters"><b>Tach or Hobbs reading</b><span class="s mut">When a flight came over without one</span></button>
 <button type="button" data-sheet="squawk"><b>Squawk</b><span class="s mut">Note a problem or ground the airplane</span></button>
 <button type="button" data-sheet="upload"><b>Logbook page or document</b><span class="s mut">Take a photo or choose a PDF</span></button>
+<button type="button" data-href="{{ home }}/flight-log#add-flight"><b>Flight</b><span class="s mut">One that won't be in ForeFlight, such as a test flight</span></button>
 <button type="button" data-href="{{ home }}/costs#new-cost"><b>Cost</b><span class="s mut">Fuel, shop bills, hangar</span></button>
 </div>{% endcall %}
 

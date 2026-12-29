@@ -110,9 +110,9 @@ Reminders keep Flight Circle's exact due dates and hours until you sign them off
 
 ## Use it from Claude (connector)
 
-airworthy has an MCP endpoint at `/mcp`, so Claude can read status and make entries from any chat, including on your phone: "what's coming due?", "sign off the oil change at 3958.4", "log a VOR check at the VOT, +2°", "new squawk: nav light out". The same connector lets a scheduled Claude task copy in new ForeFlight logbook entries and planned flights.
+airworthy has an MCP endpoint at `/mcp`, so Claude can read status and make entries from any chat, including on your phone: "what's coming due?", "sign off the oil change at 3958.4", "log a VOR check at the VOT, +2°", "new squawk: nav light out", "the mechanic flew it around the patch today, tach 3959.1". The same connector lets a scheduled Claude task copy in new ForeFlight logbook entries and planned flights.
 
-Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `log_meters`, `recent_flights`, `search_logbook`, `next_unread_page`, `add_logbook_entries`, `break_down_entry`, `list_ads`, `answer_ad`, `log_expense`, `undo_last`, `start_foreflight_sync`, `import_foreflight_entries`, `save_planned_flights`.
+Tools: `get_status`, `sign_off_item`, `save_item`, `log_vor_check`, `add_squawk`, `close_squawk`, `log_oil`, `log_meters`, `add_flight`, `set_pilot`, `split_flight`, `list_pilots`, `recent_flights`, `search_logbook`, `next_unread_page`, `add_logbook_entries`, `break_down_entry`, `list_ads`, `answer_ad`, `log_expense`, `undo_last`, `start_foreflight_sync`, `import_foreflight_entries`, `save_planned_flights`.
 
 Set up:
 

@@ -1,5 +1,6 @@
 import os
 import tempfile
+from datetime import date
 
 os.environ["TRACKER_DB"] = os.path.join(tempfile.mkdtemp(), "tracker.db")
 os.environ["NOTIFY_DISABLED"] = "1"
@@ -8,7 +9,7 @@ os.environ["API_TOKEN"] = "t"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import main  # noqa: E402
+from app import db, main  # noqa: E402
 from tests.test_foreflight import CSV  # noqa: E402
 
 
@@ -68,3 +69,15 @@ def test_log_undo_and_guard():
         assert c.post("/api/foreflight/entries", headers=public, json={"entries": []}).status_code == 401
         assert c.post("/mcp/", headers=public, json={}).status_code == 401
         assert c.post(f"{base}/oil", headers={"sec-fetch-site": "cross-site"}, data={"date": "2026-12-01", "quarts": "1"}).status_code == 403
+
+
+def test_vor_check_moves_up_on_upkeep_when_it_needs_doing():
+    with TestClient(main.app) as c:
+        if not db.aircraft_by_tail(main.conn(), "N888VR"):
+            db.create_aircraft(main.conn(), "N888VR", tach_base=100.0)
+        page = "/a/N888VR/items"
+        html = c.get(page).text
+        assert html.count(">VOR check</a></h3>") == 1 and "<h2>VOR</h2>" not in html
+        c.post("/a/N888VR/vor", data={"date": date.today().isoformat(), "method": "VOT", "bearing_error": "1", "signed_by": "AB"})
+        html = c.get(page).text
+        assert html.count(">VOR check</a></h3>") == 1 and "<h2>VOR</h2>" in html

@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block content %}{% macro hrs(v) %}{{ '{:,.1f}'.format(v) if v is not none }}{% endmacro %}
-<div class="w packet"><section><div class="hd noprint"><a href="/a/{{ ac.tail }}/more">Back</a><button type="button" class="btn" data-print>Print or save as PDF</button></div>
+<div class="w packet"><section><div class="hd noprint"><a class="sm" href="/a/{{ ac.tail }}/more">Back</a><button type="button" class="btn" data-print>Print or save as PDF</button></div>
 <h1>{{ ac.tail }}</h1><p>{{ [ac.make_model, 'S/N ' ~ ac.serial if ac.serial, ac.engine, ac.propeller]|select|join(', ') }}</p><p class="mut">Prepared {{ full(today) }}. From the owner's records.</p>
 <table><tr><th>Tach</th><th>Hobbs</th>{% for k in s.clocks %}<th>{{ k|capitalize }}{{ ' ' ~ s.clocks[k].basis if s.clocks[k].basis }}</th>{% endfor %}</tr><tr><td>{{ hrs(s.hours.tach) }}</td><td>{{ hrs(s.hours.hobbs) }}</td>{% for k, c in s.clocks.items() %}<td>{{ hrs(c.now) }}{{ ' (check)' if c.stale }}</td>{% endfor %}</tr></table>
 <h2>Open squawks</h2>{% for q in s.squawks %}<p>{% if q.grounding %}<b>Grounded:</b> {% endif %}{{ q.title }}{% if q.detail %}. {{ q.detail }}{% endif %} ({{ full(q.opened) }})</p>{% else %}<p>None.</p>{% endfor %}

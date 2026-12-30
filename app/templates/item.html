@@ -3,7 +3,7 @@
 {% macro val(k, d='') %}{{ it[k] if it and it[k] is not none else d }}{% endmacro %}
 {% macro num(label, k, d='') %}<label>{{ label }}<input name="{{ k }}" value="{{ val(k, d) }}" inputmode="decimal" pattern="[0-9.]*"></label>{% endmacro %}
 {% macro choice(label, k, options, d='') %}<label>{{ label }}<select name="{{ k }}">{% for o, t in options %}<option value="{{ o }}"{% if val(k, d) == o|string %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>{% endmacro %}
-<div class="w page"><section><p><a href="/a/{{ ac.tail }}/items">Back to Upkeep</a></p><h1 style="margin-top:12px">{{ it.name if it else 'Add an item' }}</h1>
+<div class="w page split"><section><p><a href="/a/{{ ac.tail }}/items">Back to Upkeep</a></p><h1 style="margin-top:12px">{{ it.name if it else 'Add an item' }}</h1>
 <form method="post" action="/a/{{ ac.tail }}/items"><input type="hidden" name="id" value="{{ val('id') }}">
 <label>Name<input name="name" value="{{ val('name') }}" required></label>
 <div class="pair">{{ choice('Kind', 'category', [('inspection','Inspection'),('ad','AD'),('component','Component'),('admin','Paperwork')], 'inspection') }}{{ choice('Required for', 'required', [('','Recommended only'),('vfr','Any flight'),('ifr','IFR only')]) }}</div>

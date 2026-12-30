@@ -1,4 +1,5 @@
 """The flight log keeps up with edits in the ForeFlight logbook, and stays apart from planned flights."""
+import re
 from datetime import date, timedelta
 
 import pytest
@@ -235,7 +236,7 @@ def test_add_flight_from_the_connector_and_the_page():
         assert r["pilot"] == "Sam"
         pat = next(p for p in call(c, url, "list_pilots", {"tail": "N777FL"})["result"] if p["name"] == "Pat")
         fid = call(c, url, "recent_flights", {"pilot": "pat", "tail": "N777FL"})["result"][0]["id"]
-        html = c.get(f"{page}?pilot={pat['id']}").text
+        html = re.sub("<[^>]+>", "", c.get(f"{page}?pilot={pat['id']}").text)  # each value sits in its own column
         assert "tach 101.5" in html and "tach 102.0" not in html
         assert c.post(f"{page}/{fid}/pilot", data={"pilot": "Lee", "showing": pat["id"]}).url.query.endswith(b"pilot=%d" % pat["id"])
         call(c, url, "set_pilot", {"flight_id": fid, "pilot": "Pat", "tail": "N777FL"})

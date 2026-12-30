@@ -4,7 +4,7 @@ A self-hosted tracker for a privately owned airplane: what's due, what's broken,
 
 **ForeFlight is the only place you enter flights.** airworthy picks up your logbook entries, including Hobbs, tach and oil added, and keeps everything else in step.
 
-The first screen answers "can I go?": whether anything on record blocks a VFR or an IFR flight, what needs you now, and what's coming up along the tach. Tap **+** to sign off maintenance, log a VOR check, add oil, or write a squawk. Every entry can be undone. It's a record keeper; the airworthiness decision stays with the pilot.
+The first screen answers "can I go?": whether anything on record blocks a VFR or an IFR flight, what needs you now, and what's coming up along the tach. Tap **+** (**Log something** in the sidebar on a computer) to sign off maintenance, log a VOR check, add oil, or write a squawk. Every entry can be undone. It's a record keeper; the airworthiness decision stays with the pilot.
 
 ## What it tracks
 

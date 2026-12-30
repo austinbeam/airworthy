@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block content %}{% set p = s.oil.periods %}<div class="w page"><section>
+{% extends "base.html" %}{% block content %}{% set p = s.oil.periods %}<div class="w page split oil"><section>
 <h1>{{ {'up':'The engine is using more oil','down':'Oil use is easing','steady':'Oil use is steady'}.get(s.oil.trend, 'Oil') }}</h1>
 {% if p %}<p style="margin-top:12px;max-width:60ch">It's running {{ p[-1].hrs_per_qt }} tach hours per quart since {{ p[-1].since }}{% if p|length > 1 %}, compared with {{ p[-2].hrs_per_qt }} in the period before{% endif %}.{% if s.oil.trend == 'up' %} Worth mentioning to your mechanic.{% endif %}</p>
 <h2 style="margin-top:28px">Tach hours per quart</h2>{% set top = p|map(attribute='hrs_per_qt')|max %}<div class="ch" style="--n:{{ p|length }}">{% for o in p %}<div><b>{{ o.hrs_per_qt }}</b><i style="height:{{ (o.hrs_per_qt / top * 60)|round(1) }}%"></i><span>{{ o.label }}</span></div>{% endfor %}</div>

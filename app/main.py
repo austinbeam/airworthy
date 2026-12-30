@@ -210,6 +210,8 @@ def page(request, name, ac, status=200, **ctx):
         "ac": ac, "s": db.status_summary(conn(), ac["id"]), "today": date.today(), "toast": toast, "undo_id": undo_id,
         "nav_cycles": [due.nav_cycle(date.today(), n) for n in (0, 1, -1)],
         "signer": signer["signed_by"] if signer else "", "vor_limits": due.VOR_MAX_ERROR,
+        "new_ads": conn().execute("SELECT COUNT(*) FROM ad_notices WHERE aircraft_id = ? AND status = 'new'", (ac["id"],)).fetchone()[0],
+        "backup_error": db.get_setting(conn(), "backup_error"),
         "vor_labels": VOR_LABELS, "books": library.BOOKS, "proof": logbook.proof(conn(), ac["id"]), **ctx}, status_code=status)
 
 

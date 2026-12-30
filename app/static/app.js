@@ -25,6 +25,8 @@
     }
     document.querySelectorAll('dialog[open]').forEach(o => o.close());
     dlg.showModal();
+    // With a keyboard at hand, start in the first field. On a phone that would cover the form.
+    if (form && matchMedia('(min-width:960px)').matches) $('input:not([type=hidden]), select', form).focus();
   }
 
   function checkVor(form) {
@@ -68,6 +70,12 @@
         g.hidden = !shown;
       });
     }
+  });
+  // Left and right arrows turn the pages of a scan.
+  document.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest('input, select, textarea, dialog')) return;
+    const turn = e.key === 'ArrowLeft' ? $('a[rel=prev]') : e.key === 'ArrowRight' ? $('a[rel=next]') : null;
+    if (turn) turn.click();
   });
   document.addEventListener('change', e => { if (e.target.matches('[data-go]')) e.target.form.requestSubmit(); });
   // Filling the last line of a list adds an empty one under it.

@@ -95,6 +95,12 @@ html{scroll-padding-bottom:110px}
 @media(min-width:760px){.find:has([data-go]){grid-template-columns:1fr 210px auto}.find [data-go]{grid-column:2;grid-row:1}}
 @media(max-width:560px){.evh{display:none}.ev summary{grid-template-columns:auto 1fr auto}.ev .t{grid-column:1/-1;grid-row:2}.ev .h{grid-column:3}}
 
+/* Light, dark or this device's choice. theme.js fills it in, so the size is set here to keep the page from moving. */
+.themebar{display:flex;justify-content:flex-end;padding-top:12px}.theme{display:flex;gap:2px;width:138px;height:44px;padding:3px;border-radius:12px;background:var(--soft)}
+.theme button{flex:1;display:grid;place-items:center;padding:0;border:0;border-radius:8px;min-height:0;background:none;color:var(--mut)}.theme button:hover{color:var(--ink)}.theme [aria-pressed=true]{background:var(--card);color:var(--acc)}
+.theme svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media(min-width:960px){.theme{width:106px;height:36px}}
+
 /* Wide screens: the same nav becomes a sidebar, and lists line up in columns. Phones and upright tablets never get past here. */
 .skip{position:fixed;top:-80px;left:12px;z-index:10;background:var(--acc);color:var(--on);border-radius:12px;padding:11px 16px;text-decoration:none}.skip:focus{top:12px}main:focus{outline:0}
 @media not all and (min-width:960px){.lg{display:none!important}}

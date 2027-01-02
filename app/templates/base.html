@@ -7,6 +7,7 @@
 <meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#191b1b" media="(prefers-color-scheme: dark)">
 <title>{% block title %}{{ ac.tail ~ ' - ' if ac }}{{ APP_NAME }}{% endblock %}</title>
+<script src="/static/theme.js?v={{ ASSET_VERSION }}"{% if THEME_DOMAIN %} data-domain="{{ THEME_DOMAIN }}"{% endif %}></script>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/static/manifest.json">
 <link rel="stylesheet" href="/static/app.css?v={{ ASSET_VERSION }}">
@@ -32,7 +33,7 @@
 <p>Records</p>{{ side_link('details', 'Aircraft') }}{{ side_link('calendar', 'Calendar') }}{{ side_link('backups', 'Backups', 'Failed' if backup_error) }}
 </div></div></nav>
 {% endif %}
-<main id="main" tabindex="-1">{% block content %}{% endblock %}</main>
+<main id="main" tabindex="-1"><div class="w themebar noprint"><div class="theme" data-theme-pick></div></div>{% block content %}{% endblock %}</main>
 {% if ac %}{% macro sheet(id, title, sub) %}<dialog id="sheet-{{ id }}" aria-labelledby="t-{{ id }}"><div class="hd"><h2 id="t-{{ id }}">{{ title }}</h2><button type="button" class="btn" data-close>Close</button></div><p class="mut s" data-sub>{{ sub }}</p>{{ caller() }}</dialog>{% endmacro %}
 {% macro day_field(name='date') %}<label>Date<input type="date" name="{{ name }}" value="{{ today }}" max="{{ today }}" required></label>{% endmacro %}
 {% set next_field %}<input type="hidden" name="next" value="{{ here }}">{% endset %}

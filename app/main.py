@@ -24,8 +24,9 @@ APP_NAME = os.environ.get("APP_NAME", "airworthy")
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals["APP_NAME"] = APP_NAME
+templates.env.globals["THEME_DOMAIN"] = os.environ.get("THEME_DOMAIN", "")  # shares the light/dark choice with other apps there
 # Browsers keep the stylesheet and script until an update changes them.
-templates.env.globals["ASSET_VERSION"] = int(max(f.stat().st_mtime for f in (HERE / "static").glob("app.*")))
+templates.env.globals["ASSET_VERSION"] = int(max(f.stat().st_mtime for f in (HERE / "static").glob("*.*")))
 templates.env.globals["show"] = lambda d: insights.day(date.fromisoformat(d) if isinstance(d, str) else d, date.today())
 templates.env.globals["full"] = lambda d: insights.day(date.fromisoformat(d) if isinstance(d, str) else d, date.min)
 templates.env.globals["SYSTEMS"] = breakdown.SYSTEMS

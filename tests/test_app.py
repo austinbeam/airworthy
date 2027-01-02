@@ -81,3 +81,12 @@ def test_vor_check_moves_up_on_upkeep_when_it_needs_doing():
         c.post("/a/N888VR/vor", data={"date": date.today().isoformat(), "method": "VOT", "bearing_error": "1", "signed_by": "AB"})
         html = c.get(page).text
         assert html.count(">VOR check</a></h3>") == 1 and "<h2>VOR</h2>" in html
+
+
+def test_theme_buttons_on_pages_with_and_without_an_aircraft(monkeypatch):
+    with TestClient(main.app) as c:
+        for page in ("/aircraft", "/a/N12345"):  # made by test_end_to_end
+            html = c.get(page).text
+            assert html.count("data-theme-pick") == 1 and "data-domain" not in html
+        monkeypatch.setitem(main.templates.env.globals, "THEME_DOMAIN", "example.com")
+        assert 'data-domain="example.com"' in c.get("/aircraft").text
